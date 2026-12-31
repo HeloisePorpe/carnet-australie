@@ -4,9 +4,9 @@ Application web à installer sur l’écran d’accueil d’un iPhone. 420 espè
 
 - Les observations et les photos restent sur le téléphone ; rien n’est envoyé.
 - Aucune dépendance, aucune étape de construction : le dossier se sert tel quel (GitHub Pages).
-- `img/` : esquisses des espèces à voir. `col2/` : les mêmes dessins en couleurs, affichés une fois l’espèce tamponnée.
+- `img/` : esquisses des espèces à voir. `col3/` : les mêmes dessins en couleurs, affichés une fois l’espèce tamponnée.
 - `danger.js` : conseils de sécurité et leurs sources. `regions.js` : territoires et saisons, d’après les observations iNaturalist.
-- Après toute modification d’un fichier de l’appli, augmenter le numéro de `coquille-v3` dans `sw.js`. Changer `dessins-v1` (dans `sw.js` et `app.js`) seulement si des dessins changent.
+- Après toute modification d’un fichier de l’appli, augmenter le numéro de `coquille-v4` dans `sw.js`. Changer `dessins-v1` (dans `sw.js` et `app.js`) seulement si des dessins changent.
 
 ## Licences
 

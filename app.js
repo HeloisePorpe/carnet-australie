@@ -19,7 +19,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp`, col: `./col2/${String(n).padStart(3, '0')}.webp`, et: ETATS[n] || '' }));
+const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp`, col: `./col3/${String(n).padStart(3, '0')}.webp`, et: ETATS[n] || '' }));
 const byId = new Map(species.map(s => [s.id, s]));
 let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '', etat: '', defis: {} };
 const F = { q: '', g: -1, vu: 'tout' };
@@ -39,7 +39,7 @@ const ouSp = s => { const n = L => L.map(k => OZ[k][1]).join(', '); return s.et.
 const SIGNE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 22 20.6H2z"/><path d="M12 9.6v5M12 17.6v.1"/></svg>';
 const signe = (s, cl) => { const d = DANGER[s.id]; return d ? `<span class="${cl} n${d.n}" role="img" aria-label="${d.n > 1 ? 'Dangereux' : 'Prudence'}">${SIGNE}</span>` : ''; };
 /* un dessin en couleurs absent (premier usage sans réseau) laisse place à l'esquisse */
-document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && /\/col2\//.test(i.src)) i.src = i.src.replace('/col2/', '/img/'); }, true);
+document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && /\/col3\//.test(i.src)) i.src = i.src.replace('/col3/', '/img/'); }, true);
 
 /* ---------- messages ---------- */
 let tt;
