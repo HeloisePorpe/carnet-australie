@@ -19,7 +19,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp`, col: `./col/${String(n).padStart(3, '0')}.webp`, et: ETATS[n] || '' }));
+const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp`, col: `./col2/${String(n).padStart(3, '0')}.webp`, et: ETATS[n] || '' }));
 const byId = new Map(species.map(s => [s.id, s]));
 let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '', etat: '', defis: {} };
 const F = { q: '', g: -1, vu: 'tout' };
@@ -39,7 +39,7 @@ const ouSp = s => { const n = L => L.map(k => OZ[k][1]).join(', '); return s.et.
 const SIGNE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 22 20.6H2z"/><path d="M12 9.6v5M12 17.6v.1"/></svg>';
 const signe = (s, cl) => { const d = DANGER[s.id]; return d ? `<span class="${cl} n${d.n}" role="img" aria-label="${d.n > 1 ? 'Dangereux' : 'Prudence'}">${SIGNE}</span>` : ''; };
 /* un dessin en couleurs absent (premier usage sans réseau) laisse place à l'esquisse */
-document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && /\/col\//.test(i.src)) i.src = i.src.replace('/col/', '/img/'); }, true);
+document.addEventListener('error', e => { const i = e.target; if (i.tagName === 'IMG' && /\/col2\//.test(i.src)) i.src = i.src.replace('/col2/', '/img/'); }, true);
 
 /* ---------- messages ---------- */
 let tt;
@@ -85,7 +85,7 @@ function carnet() {
   const list = $('#liste'), choix = $('.etat select'); choix.value = cfg.etat;
   choix.onchange = () => { cfg.etat = choix.value; saveCfg(); draw(); remonte(); };
   function draw() {
-    $('#etn').textContent = cfg.etat ? OZ[cfg.etat][0] : 'Partout'; $('.etat').classList.toggle('on', !!cfg.etat); $('#defi').innerHTML = F.q || F.g >= 0 || F.vu !== 'tout' ? '' : defiHTML();
+    $('#etn').textContent = cfg.etat ? OZ[cfg.etat][0] : 'Partout'; $('.etat').classList.toggle('on', !!cfg.etat); $('#defi').innerHTML = F.q.trim() ? '' : defiHTML();
     $$('[data-g]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === F.g)); $$('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.vu));
     const idx = new Map(); for (const o of obs) { if (!idx.has(o.sp)) idx.set(o.sp, []); idx.get(o.sp).push(o); } idx.forEach(L => L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree));
     const q = norm(F.q).trim().split(/\s+/).filter(Boolean); let n = 0, h = '';
@@ -202,6 +202,7 @@ function fiche(s) {
     if (occ) return; occ = true; wake(); await flush();
     const avant = gagnes(), now = Date.now(), i = ofSp(s.id).length, o = { id: DB.uid(), sp: s.id, date: today(), lieu: '', lat: null, lon: null, approx: false, n: 1, zoo: false, notes: '', photos: [], rot: +(-.42 + Math.random() * .62).toFixed(3), cree: now, maj: now };
     try { await DB.put('obs', o); } catch (e) { occ = false; return fail(e); }
+    if (F.q) { F.q = ''; scrollHome = 0; }
     if (!obs.length && navigator.storage?.persist) navigator.storage.persist().catch(() => { });
     obs.push(o); ouvert = o.id; let b = $('.grande'), coul = null;
     if (!i && s.img) { obs.pop(); b.outerHTML = big(true); obs.push(o); b = $('.grande'); coul = new Image(); coul.src = s.col; await Promise.race([coul.decode().catch(() => { coul = null; }), new Promise(r => setTimeout(r, 1500))]); }
@@ -287,7 +288,7 @@ function plus() {
   <section class="bloc"><h2>Carnet souvenir en PDF</h2><p>Les cases tamponnées, puis ton journal avec notes et photos.</p><label>Titre sous la couverture <em>facultatif</em><input id="titre" maxlength="48" value="${esc(cfg.titre)}" placeholder="Voyage 2027"></label><label class="rang bascule"><span>Inclure aussi les espèces non vues</span><input type="checkbox" id="tout"><i></i></label><div id="pdf"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Créer le PDF</button></div>${obs.length ? '' : '<p class="aide">Disponible dès le premier tampon.</p>'}</section>
   <section class="bloc"><h2>Options</h2><label class="rang bascule"><span>Son du tampon</span><input type="checkbox" id="son" ${cfg.son ? 'checked' : ''}><i></i></label><p class="aide" id="hl">Vérification du mode hors ligne…</p></section>
   <section class="bloc"><h2>En cas d’urgence</h2>${TEL}<p>Les fiches des animaux à risque indiquent les premiers gestes, même sans réseau. Dans la recherche, tape « dangereux ». Elles résument des conseils officiels australiens et ne remplacent pas une formation aux premiers secours.</p><p class="aide">Sources, consultées en décembre 2026 : ${SOURCES.map(([n, u]) => `<a target="_blank" rel="noopener" href="${u}">${esc(n)}</a>`).join(', ')}.</p></section>
-  <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu est celui où tu as le plus de chances de croiser l’espèce, pas toute son aire.</p><p>Les États et la saison du défi viennent des observations publiées sur iNaturalist : ils montrent où et quand chaque animal est signalé, pas une aire de répartition officielle.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
+  <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu indiqué est un bon endroit pour voir l’animal ; il peut aussi vivre ailleurs en Australie.</p><p>Les États et la saison du défi viennent des observations publiées sur iNaturalist : ils montrent où et quand chaque animal est signalé, pas une aire de répartition officielle.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
   $('#sv button').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Préparation…'; try { await flush(); const m = Date.now(), blob = await DB.exportBlob(cfg.defis); remettre($('#sv'), blob, `carnet-australie-${today()}.json`, () => { cfg.sauve = m; saveCfg(); toast('Sauvegarde faite. Garde le fichier ailleurs que sur ce téléphone.', '', null, 6000); }); } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Préparer une sauvegarde'; toast('La sauvegarde a échoué.'); } };
   $('#rest').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await DB.importText(await f.text()); if (r.defis) { cfg.defis = { ...r.defis, ...cfg.defis }; saveCfg(); } await charge(); toast(r.n ? `${pl(r.n, 'observation restaurée', 'observations restaurées')}.` : 'Rien de nouveau dans ce fichier : tout était déjà là.'); plus(); } catch (er) { console.error(er); toast(er.message === 'format' ? 'Ce fichier n’est pas une sauvegarde du carnet.' : 'La restauration a échoué. Le fichier est peut-être trop lourd ou abîmé.', '', null, 6000); } };
   $('#son').onchange = e => { cfg.son = e.target.checked; saveCfg(); if (cfg.son) { wake(); thud(); } }; $('#titre').oninput = e => { cfg.titre = e.target.value; saveCfg(); };
