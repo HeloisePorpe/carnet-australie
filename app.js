@@ -1,0 +1,283 @@
+import { GROUPS, SPECIES, TOWNS } from './data.js';
+import * as DB from './store.js';
+import { stampURL, TOOL, thud, wake } from './stamp.js';
+import * as Carte from './map.js';
+import { BADGES } from './badges.js';
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').replace(/[’']/g, ' ').toLowerCase();
+const pl = (n, s, p) => `${n} ${n > 1 ? p || s + 's' : s}`;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const D = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const fShort = s => D(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const fLong = s => D(s).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const view = $('#view'), tabs = $('#tabs'), stage = $('#stage');
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp` }));
+const byId = new Map(species.map(s => [s.id, s]));
+let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '' };
+const F = { q: '', g: -1, vu: 'tout' };
+let cleanup = null, scrollHome = 0;
+
+const xs = x => ({ id: x.id, num: '+', g: x.g, fr: x.fr, sci: x.sci || '', en: '', size: '', place: '', img: null, perso: true });
+const every = () => [...species, ...extra.map(xs)];
+const sp = id => byId.get(id) || (extra.find(x => x.id === id) ? xs(extra.find(x => x.id === id)) : null);
+const ofSp = id => obs.filter(o => o.sp === id).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree);
+const seenSet = () => new Set(obs.map(o => o.sp));
+const saveCfg = () => DB.put('meta', cfg, 'cfg');
+
+/* ---------- messages ---------- */
+let tt;
+function toast(msg, act, fn, ms = 4500) {
+  const t = $('#toast'); clearTimeout(tt); t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button type="button">${esc(act)}</button>` : ''}`; t.className = 'on';
+  if (act) $('button', t).onclick = () => { t.className = ''; fn(); };
+  if (ms) tt = setTimeout(() => t.className = '', ms);
+}
+const fail = e => { console.error(e); toast(e && e.name === 'QuotaExceededError' ? 'Plus assez de place sur le téléphone : rien n’a été enregistré.' : 'L’enregistrement a échoué. Réessaie.'); };
+
+/* ---------- navigation ---------- */
+const TABS = [['', 'Carnet', '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>'], ['carte', 'Carte', '<path d="M9 5 3.5 7v12L9 17l6 2 5.5-2V5L15 7zM9 5v12M15 7v12"/>'], ['progres', 'Progrès', '<circle cx="12" cy="9" r="5.5"/><path d="m8.5 13.5-1.5 7 5-2.5 5 2.5-1.5-7"/>'], ['plus', 'Réglages', '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/>']];
+function drawTabs(cur) { tabs.hidden = false; tabs.innerHTML = TABS.map(([k, n, p]) => `<a href="#/${k}" ${k === cur ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>${n}</a>`).join(''); }
+async function route() {
+  await flush(); if (cleanup) { cleanup(); cleanup = null; }
+  const [, a = '', b] = location.hash.split('/'); stage.innerHTML = ''; view.className = 'v-' + (a || 'carnet');
+  if (a === 'e') { const s = sp(/^\d+$/.test(b) ? +b : decodeURIComponent(b || '')); if (s) { drawTabs(''); fiche(s); scrollTo(0, 0); return; } location.replace('#/'); return; }
+  drawTabs(a); ({ carte, progres, plus, credits }[a] || carnet)(); if (a) scrollTo(0, 0);
+}
+const back = (h = '#/') => `<a class="back" href="${h}" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>Carnet</a>`;
+let depth = 0;
+document.addEventListener('click', e => { const a = e.target.closest('a[href^="#/"]'); if (!a) return; if (a.hasAttribute('data-back') && depth > 0) { e.preventDefault(); depth--; history.back(); } else if (!a.hasAttribute('data-back')) depth++; if (location.hash === '' || location.hash === '#/') scrollHome = scrollY; });
+
+/* ---------- carnet ---------- */
+const orn = (t, c, r = '') => `<h2 class="orn" style="--c:${c}"><i></i><b></b><span>${esc(t)}</span><b></b><i></i>${r}</h2>`;
+function cardHTML(s, L) {
+  const o = L && L[0], c = GROUPS[s.g].c;
+  return `<a class="card${o ? ' vu' : ''}" href="#/e/${encodeURIComponent(s.id)}" style="--c:${c}">${s.img ? `<img class="dess" src="${s.img}" alt="" loading="lazy" decoding="async">` : ''}<span class="num">${s.num}</span><span class="nom">${esc(s.fr)}</span>${s.sci ? `<span class="sci">${esc(s.sci)}</span>` : ''}${s.size ? `<span class="tail">${esc(s.size)}</span>` : ''}${s.place ? `<span class="lieu">${esc(s.place)}</span>` : ''}${o ? `<span class="fait">${fShort(o.date)}${o.lieu ? ' · ' + esc(o.lieu) : ''}</span><img class="tamp" data-s="${o.id}" alt="Observé" style="--r:${o.rot}rad">${L.length > 1 ? `<span class="fois">×${L.length}</span>` : ''}` : ''}</a>`;
+}
+let io;
+function lazyStamps(root) {
+  io && io.disconnect(); io = new IntersectionObserver(E => E.forEach(e => { if (!e.isIntersecting) return; io.unobserve(e.target); const o = obs.find(o => o.id === e.target.dataset.s), s = o && sp(o.sp); if (s) e.target.src = stampURL(o, GROUPS[s.g].c, GROUPS[s.g].n); }), { rootMargin: '300px' });
+  $$('.tamp[data-s]', root).forEach(i => io.observe(i));
+}
+function carnet() {
+  const vus = [...seenSet()].filter(id => byId.has(id)).length, plusX = seenSet().size - vus, dernier = [...obs].sort((a, b) => b.cree - a.cree)[0];
+  const depuis = obs.filter(o => o.maj > cfg.sauve).length;
+  view.innerHTML = `<header class="tete"><p class="sur">Carnet d’observation</p><h1>Faune d’Australie</h1><div class="jauge" role="img" aria-label="${vus} espèces vues sur 420"><i style="width:${vus / 4.2}%"></i></div><p class="cpt"><strong>${vus}</strong> sur 420${plusX ? ` · ${pl(plusX, 'autre espèce', 'autres espèces')}` : ''}</p></header>
+  ${depuis >= 10 || (depuis && cfg.sauve && Date.now() - cfg.sauve > 30 * 864e5) ? `<a class="rappel" href="#/plus">${pl(depuis, 'observation')} pas encore dans une sauvegarde. <u>Sauvegarder</u></a>` : ''}
+  <div class="filtres"><label class="rech"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><input type="search" placeholder="Chercher un animal ou un lieu" aria-label="Chercher un animal ou un lieu" enterkeyhint="search" autocomplete="off" autocorrect="off" value="${esc(F.q)}"></label>
+  <div class="puces" role="group" aria-label="Section"><button type="button" data-g="-1">Tout</button>${GROUPS.map((g, i) => `<button type="button" data-g="${i}" style="--c:${g.c}">${esc(g.n)}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="État">${[['tout', 'Toutes'], ['vu', 'Vues'], ['non', 'À voir']].map(([k, n]) => `<button type="button" data-v="${k}">${n}</button>`).join('')}</div></div><div id="liste"></div>`;
+  const list = $('#liste');
+  function draw() {
+    $$('[data-g]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === F.g)); $$('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.vu));
+    const idx = new Map(); for (const o of obs) { if (!idx.has(o.sp)) idx.set(o.sp, []); idx.get(o.sp).push(o); } idx.forEach(L => L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree));
+    const q = norm(F.q).trim().split(/\s+/).filter(Boolean); let n = 0, h = '';
+    GROUPS.forEach((g, i) => {
+      if (F.g >= 0 && F.g !== i) return; const base = every().filter(s => s.g === i);
+      const L = base.filter(s => { const v = idx.has(s.id); if (F.vu === 'vu' && !v || F.vu === 'non' && v) return false; if (!q.length) return true; const t = norm([s.num, s.fr, s.sci, s.en, s.place, ...(idx.get(s.id) || []).map(o => o.lieu)].join(' ')); return q.every(w => t.includes(w)); });
+      const libre = !q.length && F.vu !== 'vu'; if (!L.length && !libre) return; n += L.length;
+      h += `<section>${orn(g.n, g.c)}<p class="sscpt">${pl(base.filter(s => idx.has(s.id)).length, 'vue')} sur ${base.length}</p>${libre ? `<p class="intro">${esc(g.t)}</p>` : ''}<div class="grille">${L.map(s => cardHTML(s, idx.get(s.id))).join('')}${libre ? `<button type="button" class="card libre" data-add="${i}"><span class="num">+</span><span class="nom">Autre espèce</span><span class="lieu">Un animal absent du carnet</span></button>` : ''}</div></section>`;
+    });
+    list.innerHTML = h && (n || !q.length) ? h : `<div class="vide"><p>${F.vu === 'vu' && !obs.length ? 'Aucun tampon pour l’instant. Ouvre la case d’un animal que tu as vu, puis tamponne.' : 'Aucun animal ne correspond.'}</p>${F.q || F.g >= 0 || F.vu !== 'tout' ? '<button type="button" class="btn sec" data-raz>Tout afficher</button>' : ''}</div>`;
+    lazyStamps(list);
+  }
+  draw(); requestAnimationFrame(() => scrollTo(0, scrollHome));
+  let t; $('input', view).oninput = e => { F.q = e.target.value; clearTimeout(t); t = setTimeout(draw, 140); };
+  view.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.g != null) { F.g = +b.dataset.g; draw(); remonte(); } else if (b.dataset.v) { F.vu = b.dataset.v; draw(); remonte(); }
+    else if ('raz' in b.dataset) { F.q = ''; F.g = -1; F.vu = 'tout'; $('input', view).value = ''; draw(); }
+    else if (b.dataset.add) autre(+b.dataset.add);
+  };
+  const remonte = () => { const y = $('.filtres').offsetTop; if (scrollY > y) scrollTo(0, y); };
+}
+
+/* ---------- autre espèce ---------- */
+function dialog(html) { const d = document.createElement('dialog'); d.innerHTML = html; document.body.append(d); d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.showModal(); return d; }
+function autre(g, x) {
+  const d = dialog(`<form method="dialog"><h2>${x ? 'Modifier l’espèce' : 'Autre espèce'}</h2><label>Nom<input name="fr" required maxlength="60" value="${esc(x?.fr)}" autocomplete="off"></label><label>Nom scientifique <em>facultatif</em><input name="sci" maxlength="60" value="${esc(x?.sci)}" autocomplete="off" autocapitalize="off"></label><label>Section<select name="g">${GROUPS.map((q, i) => `<option value="${i}" ${i === (x ? x.g : g) ? 'selected' : ''}>${esc(q.n)}</option>`).join('')}</select></label><div class="duo"><button type="button" class="btn sec" data-x>Annuler</button><button class="btn">${x ? 'Enregistrer' : 'Ajouter'}</button></div></form>`);
+  $('[data-x]', d).onclick = () => d.close();
+  $('form', d).onsubmit = async e => { e.preventDefault(); const f = e.target, fr = f.fr.value.trim(); if (!fr) return f.fr.focus(); const y = { id: x?.id || 'x-' + DB.uid(), fr, sci: f.sci.value.trim(), g: +f.g.value }; try { await DB.put('extra', y); extra = extra.filter(q => q.id !== y.id).concat(y); d.close(); if (x) route(); else { depth++; location.hash = '#/e/' + encodeURIComponent(y.id); } } catch (er) { fail(er); } };
+}
+
+/* ---------- fiche ---------- */
+const POS = [[0, 0], [-62, 12], [-30, -46], [38, -44], [-88, -28]];
+let pending = new Map(), timer;
+async function flush() { clearTimeout(timer); const L = [...pending.values()]; pending.clear(); for (const o of L) if (obs.includes(o)) try { await DB.put('obs', o); } catch (e) { fail(e); } }
+function touch(o) { o.maj = Date.now(); pending.set(o.id, o); clearTimeout(timer); timer = setTimeout(flush, 350); }
+addEventListener('pagehide', flush); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+
+function fiche(s) {
+  const g = GROUPS[s.g];
+  const big = () => { const L = ofSp(s.id); return `<div class="grande" style="--c:${g.c}">${s.img ? `<img class="dess" src="${s.img}" alt="Dessin : ${esc(s.fr)}">` : ''}<span class="num">${s.num}</span><h1>${esc(s.fr)}</h1>${s.sci ? `<p class="sci">${esc(s.sci)}</p>` : ''}${s.size ? `<p class="tail">${esc(s.size)}</p>` : ''}${s.place ? `<p class="lieu">${esc(s.place)}</p>` : ''}<div class="traces">${L.slice(0, 5).map((o, i) => trace(o, i)).join('')}</div></div>`; };
+  const trace = (o, i, cl = '') => `<img class="trace ${cl}" src="${stampURL(o, g.c, g.n)}" alt="" style="--r:${o.rot}rad;--x:${POS[i % 5][0]}px;--y:${POS[i % 5][1]}px">`;
+  view.innerHTML = `<div class="barre">${back()}${s.perso ? '<button type="button" class="lien" data-mod>Modifier</button>' : ''}</div>${big()}${s.en ? `<p class="ang">En anglais : <strong lang="en">${esc(s.en)}</strong></p>` : ''}
+  <button type="button" class="btn tampon">Tamponner</button><p class="aide" id="aide"></p><div id="obs"></div>${s.who ? `<p class="cred">Dessin d’après une photo de ${esc(s.who)} (${LIC[s.lic][0]})</p>` : ''}`;
+  const list = $('#obs'); let ouvert = null;
+  const label = () => { const n = ofSp(s.id).length; $('.tampon').textContent = n ? 'Nouvelle observation' : 'Tamponner'; $('#aide').textContent = n ? '' : 'Tu l’as vu ? Le tampon enregistre la date du jour, tu pourras la changer.'; };
+  async function draw() {
+    const L = ofSp(s.id).reverse(); label();
+    list.innerHTML = L.length ? `<h2 class="petit">${L.length > 1 ? L.length + ' observations' : 'Mon observation'}</h2>` + L.map(o => ouvert === o.id ? form(o) : ligne(o)).join('') : '';
+    for (const im of $$('[data-ph]', list)) DB.photoURL(im.dataset.ph).then(u => { if (u) im.src = u; });
+  }
+  const ligne = o => `<button type="button" class="ligne" data-o="${o.id}"><span><strong>${fShort(o.date)}</strong>${o.lieu ? `<span>${esc(o.lieu)}</span>` : ''}${o.notes ? `<span class="nt">${esc(o.notes)}</span>` : ''}${o.n > 1 || o.zoo ? `<span class="nt">${[o.n > 1 ? pl(o.n, 'individu') : '', o.zoo ? 'en captivité' : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>${o.photos.length ? `<img data-ph="${o.photos[0]}" alt="">` : ''}<em>Modifier</em></button>`;
+  const form = o => `<form class="form" data-f="${o.id}"><label>Date<input type="date" name="date" value="${o.date}" max="${today() > o.date ? today() : o.date}" required></label>
+   <label>Lieu<input name="lieu" value="${esc(o.lieu)}" list="villes" placeholder="Parc, plage, ville…" maxlength="120" autocomplete="off"></label><button type="button" class="btn sec gps" data-gps><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>${o.lat != null ? 'Mettre à jour ma position' : 'Ajouter ma position'}</span></button><p class="aide pos">${posTxt(o)}</p>
+   <div class="rang"><span id="ln">Nombre d’animaux</span><span class="pas" role="group" aria-labelledby="ln"><button type="button" data-n="-1" aria-label="Moins">−</button><input name="n" inputmode="numeric" pattern="[0-9]*" value="${o.n}" aria-labelledby="ln"><button type="button" data-n="1" aria-label="Plus">+</button></span></div>
+   <label class="rang bascule"><span>Vu en sanctuaire ou en zoo</span><input type="checkbox" name="zoo" ${o.zoo ? 'checked' : ''}><i></i></label>
+   <label>Notes<textarea name="notes" rows="3" placeholder="Comportement, météo, avec qui…">${esc(o.notes)}</textarea></label>
+   <div class="photos">${o.photos.map(p => `<span><img data-ph="${p}" alt="Photo de l’observation" data-voir="${p}"><button type="button" data-supph="${p}" aria-label="Retirer la photo">×</button></span>`).join('')}<label class="ajout"><input type="file" accept="image/*" multiple><b>+</b>Photo</label></div>
+   <div class="duo"><button type="button" class="btn danger" data-sup>Supprimer</button><button type="submit" class="btn">Terminé</button></div><p class="aide">Tout est enregistré au fur et à mesure.</p></form><datalist id="villes">${TOWNS.map(t => `<option value="${esc(t[0])} (${t[1]})">`).join('')}</datalist>`;
+  const posTxt = o => o.lat == null ? '' : `${o.approx ? 'Placé sur la carte d’après la ville.' : `Position enregistrée : ${o.lat.toFixed(4).replace('.', ',')} ; ${o.lon.toFixed(4).replace('.', ',')}.`} <button type="button" class="lien" data-oubli>Retirer</button>`;
+  const cur = e => obs.find(o => o.id === e.target.closest('[data-f]')?.dataset.f);
+  const refresh = () => { const b = $('.grande'); if (b) b.outerHTML = big(); };
+  list.addEventListener('submit', async e => { e.preventDefault(); document.activeElement?.blur(); await flush(); ouvert = null; draw(); });
+  list.addEventListener('input', e => {
+    const o = cur(e), f = e.target; if (!o || !f.name) return;
+    if (f.name === 'date') { if (!/^\d{4}-\d\d-\d\d$/.test(f.value)) return; o.date = f.value; refresh(); }
+    else if (f.name === 'zoo') { o.zoo = f.checked; refresh(); }
+    else if (f.name === 'n') { f.value = f.value.replace(/\D/g, '').slice(0, 5); o.n = Math.max(1, +f.value || 1); }
+    else if (f.name === 'lieu') { o.lieu = f.value; if (o.lat == null || o.approx) { const t = Carte.townAt(f.value); if (t) { o.lat = t[2]; o.lon = t[3]; o.approx = true; } else if (o.approx) { o.lat = o.lon = null; o.approx = false; } $('.pos', list).innerHTML = posTxt(o); } }
+    else o[f.name] = f.value; touch(o);
+  });
+  list.addEventListener('focusout', e => { if (e.target.name === 'n') { const o = cur(e); if (o) e.target.value = o.n; } });
+  list.addEventListener('change', async e => {
+    if (e.target.type !== 'file') return; const o = cur(e), files = [...e.target.files]; if (!o || !files.length) return; const a = e.target.closest('.ajout'); a.classList.add('occ'); let ko = 0;
+    for (const f of files) try { const p = await DB.shrink(f); await DB.put('photos', p); o.photos.push(p.id); touch(o); } catch (er) { ko++; console.error(er); }
+    await flush(); if (ko) toast(ko > 1 ? `${ko} photos n’ont pas pu être ajoutées.` : 'Cette photo n’a pas pu être ajoutée.'); if (location.hash.includes('/e/')) draw();
+  });
+  list.addEventListener('click', async e => {
+    const b = e.target.closest('button,[data-voir]'); if (!b) return; const o = cur(e);
+    if (b.dataset.o) { await flush(); ouvert = b.dataset.o; await draw(); $('.form', list).scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); return; } if (!o) return;
+    if (b.dataset.n) { o.n = Math.max(1, o.n + +b.dataset.n); $('[name=n]', list).value = o.n; touch(o); }
+    else if ('gps' in b.dataset) gps(o, b);
+    else if ('oubli' in b.dataset) { o.lat = o.lon = null; o.approx = false; touch(o); $('.pos', list).innerHTML = ''; $('[data-gps] span', list).textContent = 'Ajouter ma position'; }
+    else if (b.dataset.voir) { const u = await DB.photoURL(b.dataset.voir); const d = dialog(`<div class="voir"><img src="${u}" alt="Photo de l’observation"><button type="button" class="btn sec">Fermer</button></div>`); d.className = 'plein'; $('button', d).onclick = () => d.close(); }
+    else if (b.dataset.supph) { const id = b.dataset.supph, i = o.photos.indexOf(id); o.photos.splice(i, 1); touch(o); draw(); const fin = setTimeout(() => DB.del('photos', id), 7000); toast('Photo retirée.', 'Annuler', () => { clearTimeout(fin); o.photos.splice(i, 0, id); touch(o); if ($('#obs') === list) draw(); }, 6000); }
+    else if ('sup' in b.dataset) { pending.delete(o.id); obs = obs.filter(q => q !== o); try { await DB.del('obs', o.id); } catch (er) { return fail(er); } ouvert = null; refresh(); draw(); const fin = setTimeout(() => o.photos.forEach(p => DB.del('photos', p)), 7000); toast('Observation supprimée.', 'Annuler', async () => { clearTimeout(fin); obs.push(o); await DB.put('obs', o); if ($('#obs') === list) { refresh(); draw(); } }, 6000); }
+  });
+  function gps(o, b) {
+    if (!navigator.geolocation) return toast('La position n’est pas disponible sur cet appareil.'); const t = $('span', b); b.disabled = true; t.textContent = 'Recherche de la position…';
+    navigator.geolocation.getCurrentPosition(p => {
+      o.lat = +p.coords.latitude.toFixed(5); o.lon = +p.coords.longitude.toFixed(5); o.approx = false; if (!o.lieu.trim()) o.lieu = Carte.placeName(o.lat, o.lon); touch(o);
+      b.disabled = false; t.textContent = 'Mettre à jour ma position'; if ($('#obs') === list && $('.pos', list)) { $('.pos', list).innerHTML = posTxt(o); $('[name=lieu]', list).value = o.lieu; }
+    }, er => { b.disabled = false; t.textContent = 'Ajouter ma position'; toast(er.code === 1 ? 'Position refusée. Autorise-la dans Réglages de l’iPhone, Confidentialité, Service de localisation.' : 'Position introuvable. Réessaie à ciel ouvert.', '', null, 7000); }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 60000 });
+  }
+  let occ = false;
+  $('.tampon').onclick = async () => {
+    if (occ) return; occ = true; wake(); await flush();
+    const avant = gagnes(), now = Date.now(), i = ofSp(s.id).length, o = { id: DB.uid(), sp: s.id, date: today(), lieu: '', lat: null, lon: null, approx: false, n: 1, zoo: false, notes: '', photos: [], rot: +(-.42 + Math.random() * .62).toFixed(3), cree: now, maj: now };
+    try { await DB.put('obs', o); } catch (e) { occ = false; return fail(e); }
+    if (!obs.length && navigator.storage?.persist) navigator.storage.persist().catch(() => { });
+    obs.push(o); ouvert = o.id; const b = $('.grande'); b.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await frappe(b, () => $('.traces', b).insertAdjacentHTML('beforeend', trace(o, i, 'neuf')), i, g.c);
+    occ = false; if ($('#obs') !== list) return; await draw(); $('.form', list)?.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+    const n = gagnes().filter(x => !avant.includes(x)); if (n.length) toast(`Badge obtenu : ${n.map(x => x.n).join(', ')}`, 'Voir', () => { depth++; location.hash = '#/progres'; }, 6000);
+  };
+  const m = $('[data-mod]'); if (m) m.onclick = () => { const x = extra.find(x => x.id === s.id), d = dialog(`<h2>${esc(s.fr)}</h2><div class="pile"><button type="button" class="btn sec" data-a>Changer le nom ou la section</button><button type="button" class="btn danger" data-b>Supprimer cette espèce${ofSp(s.id).length ? ' et ses observations' : ''}</button><button type="button" class="btn" data-c>Fermer</button></div>`); $('[data-c]', d).onclick = () => d.close(); $('[data-a]', d).onclick = () => { d.close(); autre(x.g, x); }; $('[data-b]', d).onclick = async () => { for (const o of ofSp(s.id)) { await DB.del('obs', o.id); for (const p of o.photos) await DB.del('photos', p); } obs = obs.filter(o => o.sp !== s.id); await DB.del('extra', s.id); extra = extra.filter(q => q.id !== s.id); d.close(); location.replace('#/'); }; };
+  view.onclick = null; draw();
+}
+
+/* le tampon : il arrive, frappe, laisse l'encre, repart */
+async function frappe(card, encre, i, c) {
+  if (calm.matches || !card.animate) { encre(); if (cfg.son) thud(); return; }
+  const r = card.getBoundingClientRect(), x = r.right - 92 + POS[i % 5][0], y = r.bottom - 88 + POS[i % 5][1];
+  stage.innerHTML = `<div class="ombre" style="left:${x}px;top:${y}px"></div><div class="outil" style="left:${x}px;top:${y}px">${TOOL}</div>`; const t = $('.outil', stage), o = $('.ombre', stage);
+  o.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(1.7)' }, { opacity: .45, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 520, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'forwards' });
+  await t.animate([{ transform: 'translate(40px,-330px) rotate(16deg) scale(1.18)', opacity: 0 }, { transform: 'translate(12px,-120px) rotate(9deg) scale(1.1)', opacity: 1, offset: .45 }, { transform: 'translate(8px,-132px) rotate(8deg) scale(1.1)', opacity: 1, offset: .68, easing: 'cubic-bezier(.7,0,1,.6)' }, { transform: 'translate(0,0) rotate(0) scale(1)', opacity: 1 }], { duration: 620, fill: 'forwards' }).finished;
+  if (cfg.son) thud(); encre();
+  for (let k = 0; k < 9; k++) { const p = document.createElement('i'), a = Math.random() * 6.28, d = 74 + Math.random() * 34, z = 2 + Math.random() * 4; p.className = 'goutte'; p.style.cssText = `left:${x}px;top:${y}px;width:${z}px;height:${z}px;background:${c}`; stage.append(p); p.animate([{ transform: `translate(${Math.cos(a) * 55}px,${Math.sin(a) * 55}px)`, opacity: .9 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px)`, opacity: 0 }], { duration: 480, easing: 'ease-out', fill: 'forwards' }); }
+  card.animate([{ transform: 'none' }, { transform: 'translateY(4px) scale(.985) rotate(-.3deg)' }, { transform: 'translateY(-1px) rotate(.15deg)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  await t.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.05,.93)', offset: .35 }, { transform: 'scale(1)' }], { duration: 230 }).finished;
+  o.animate([{ opacity: .45 }, { opacity: 0 }], { duration: 300, fill: 'forwards' });
+  await t.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: 'translate(26px,-90px) rotate(8deg)', opacity: 1, offset: .5 }, { transform: 'translate(90px,-360px) rotate(20deg)', opacity: 0 }], { duration: 480, easing: 'cubic-bezier(.3,0,.8,.5)', fill: 'forwards' }).finished; stage.innerHTML = '';
+}
+
+/* ---------- carte ---------- */
+const rowObs = L => L.map(o => { const s = sp(o.sp); return s ? `<a class="ligne" href="#/e/${encodeURIComponent(s.id)}"><i class="pastille" style="background:${GROUPS[s.g].c}"></i><span><strong>${esc(s.fr)}</strong><span>${fShort(o.date)}${o.lieu ? ' · ' + esc(o.lieu) : ''}</span></span></a>` : ''; }).join('');
+function carte() {
+  const L = obs.filter(o => o.lat != null && sp(o.sp)), sans = obs.length - L.length, dehors = L.filter(o => { const [x, y] = Carte.project(o.lat, o.lon); return x < -10 || y < -10 || x > 1010 || y > 910; });
+  view.innerHTML = `<header class="tete simple"><h1>Mes observations</h1></header><div id="map"></div><div id="sel"><p class="aide">${!obs.length ? 'Les animaux tamponnés avec leur position apparaîtront ici.' : L.length ? 'Touche un point pour voir les animaux.' : 'Aucune observation n’a encore de position. Ouvre une observation, puis « Ajouter ma position ».'}${L.length && sans ? ` ${pl(sans, 'observation')} sans position.` : ''}</p></div>${dehors.length ? `<h2 class="petit">Hors de la carte</h2>${rowObs(dehors)}` : ''}`;
+  view.onclick = null;
+  cleanup = Carte.mount($('#map'), L.filter(o => !dehors.includes(o)), o => GROUPS[sp(o.sp).g].c, P => { const a = [...P].sort((x, y) => x.date < y.date ? 1 : -1), o = a[0]; $('#sel').innerHTML = `<h2 class="petit">${pl(a.length, 'observation')}</h2>${rowObs(a)}<a class="lien" target="_blank" rel="noopener" href="https://maps.apple.com/?ll=${o.lat},${o.lon}&q=${encodeURIComponent(sp(o.sp).fr)}">Ouvrir dans Plans</a>`; $('#sel').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+}
+
+/* ---------- progrès ---------- */
+function bilan() {
+  const S = seenSet(), fois = {}; obs.forEach(o => fois[o.sp] = (fois[o.sp] || 0) + 1);
+  return { sp: S, autres: [...S].filter(i => !byId.has(i)).length, parGroupe: GROUPS.map((_, i) => [...S].filter(id => sp(id)?.g === i).length), etats: new Set(obs.filter(o => o.lat != null).map(o => Carte.stateOf(o.lat, o.lon)).filter(Boolean)), maxFois: Math.max(0, ...Object.values(fois)), photos: obs.reduce((n, o) => n + o.photos.length, 0) };
+}
+function gagnes() { const x = bilan(); return BADGES.filter(b => b.f(x) >= b.but); }
+function progres() {
+  const x = bilan(), B = BADGES.map(b => ({ ...b, v: Math.min(b.but, b.f(x)) })), ok = B.filter(b => b.v >= b.but);
+  view.innerHTML = `<header class="tete simple"><h1>Mes progrès</h1></header><div class="bilan">${GROUPS.map((g, i) => { const t = species.filter(s => s.g === i), v = t.filter(s => x.sp.has(s.id)).length; return `<div style="--c:${g.c}"><span>${esc(g.n)}</span><span class="v"><strong>${v}</strong> / ${t.length}</span><div class="jauge"><i style="width:${v / t.length * 100}%"></i></div></div>`; }).join('')}</div><h2 class="petit">Badges <span>${ok.length} sur ${B.length}</span></h2><div class="badges">${[...ok, ...B.filter(b => b.v < b.but)].map(b => `<div class="badge${b.v >= b.but ? ' ok' : ''}"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><circle cx="24" cy="24" r="17"/><path d="m24 13 3.2 7 7.6.8-5.7 5.1 1.6 7.5L24 29.6l-6.7 3.8 1.6-7.5-5.7-5.1 7.6-.8z"/></svg><div><strong>${esc(b.n)}</strong><span>${esc(b.d)}</span>${b.v < b.but ? `<span class="av">${b.v} / ${b.but}</span>` : '<span class="av">Obtenu</span>'}</div></div>`).join('')}</div>`; view.onclick = null;
+}
+
+/* ---------- réglages, sauvegarde, PDF ---------- */
+async function remettre(box, blob, nom, fini) {
+  const file = new File([blob], nom, { type: blob.type }); let share = false; try { share = !!navigator.canShare?.({ files: [file] }); } catch { }
+  box.innerHTML = `<button type="button" class="btn">${share ? 'Enregistrer ou envoyer' : 'Télécharger'}</button><p class="aide">${esc(nom)} · ${(blob.size / 1e6 < .1 ? '0,1' : (blob.size / 1e6).toFixed(1).replace('.', ','))} Mo${share ? '. Choisis « Enregistrer dans Fichiers » ou envoie-le par mail.' : ''}</p>`;
+  $('button', box).onclick = async () => {
+    if (share) { try { await navigator.share({ files: [file] }); fini?.(); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nom; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); fini?.();
+  };
+}
+function plus() {
+  const nph = obs.reduce((n, o) => n + o.photos.length, 0);
+  view.innerHTML = `<header class="tete simple"><h1>Réglages</h1></header>
+  <section class="bloc"><h2>Sauvegarde</h2><p>Tes ${pl(obs.length, 'observation')} et ${pl(nph, 'photo')} existent uniquement sur ce téléphone. Une sauvegarde permet de tout retrouver si tu le perds ou si tu en changes.</p><p class="aide">${cfg.sauve ? 'Dernière sauvegarde : ' + new Date(cfg.sauve).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Aucune sauvegarde pour l’instant.'}</p><div id="sv"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Préparer une sauvegarde</button></div><label class="btn sec">Restaurer une sauvegarde<input type="file" id="rest" accept=".json,application/json"></label><p class="aide">Restaurer ajoute les observations du fichier à celles déjà présentes, sans rien effacer.</p></section>
+  <section class="bloc"><h2>Carnet souvenir en PDF</h2><p>Les cases tamponnées, puis ton journal avec notes et photos.</p><label>Titre sous la couverture <em>facultatif</em><input id="titre" maxlength="48" value="${esc(cfg.titre)}" placeholder="Voyage 2027"></label><label class="rang bascule"><span>Inclure aussi les espèces non vues</span><input type="checkbox" id="tout"><i></i></label><div id="pdf"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Créer le PDF</button></div>${obs.length ? '' : '<p class="aide">Disponible dès le premier tampon.</p>'}</section>
+  <section class="bloc"><h2>Options</h2><label class="rang bascule"><span>Son du tampon</span><input type="checkbox" id="son" ${cfg.son ? 'checked' : ''}><i></i></label><p class="aide" id="hl">Vérification du mode hors ligne…</p></section>
+  <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu est celui où tu as le plus de chances de croiser l’espèce, pas toute son aire.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
+  $('#sv button').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Préparation…'; try { await flush(); const m = Date.now(), blob = await DB.exportBlob(); remettre($('#sv'), blob, `carnet-australie-${today()}.json`, () => { cfg.sauve = m; saveCfg(); toast('Sauvegarde faite. Garde le fichier ailleurs que sur ce téléphone.', '', null, 6000); }); } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Préparer une sauvegarde'; toast('La sauvegarde a échoué.'); } };
+  $('#rest').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await DB.importText(await f.text()); await charge(); toast(r.n ? `${pl(r.n, 'observation restaurée', 'observations restaurées')}.` : 'Rien de nouveau dans ce fichier : tout était déjà là.'); plus(); } catch (er) { console.error(er); toast(er.message === 'format' ? 'Ce fichier n’est pas une sauvegarde du carnet.' : 'La restauration a échoué. Le fichier est peut-être trop lourd ou abîmé.', '', null, 6000); } };
+  $('#son').onchange = e => { cfg.son = e.target.checked; saveCfg(); if (cfg.son) { wake(); thud(); } }; $('#titre').oninput = e => { cfg.titre = e.target.value; saveCfg(); };
+  $('#pdf button').onclick = async e => {
+    const b = e.target, box = $('#pdf'); b.disabled = true; b.textContent = 'Création…';
+    try {
+      const { build } = await import('./pdf.js'), only = !$('#tout').checked, A = every().map(s => ({ ...s, obs: ofSp(s.id) })), V = A.filter(s => s.obs.length), J = [...obs].filter(o => sp(o.sp)).sort((a, b) => a.date < b.date ? -1 : 1).map(o => ({ ...o, nom: sp(o.sp).fr })), x = bilan();
+      const blob = await build({ seen: V, all: A, groups: GROUPS, obs: J, photo: DB.photoURL, fmt: fShort, onlySeen: only, title: cfg.titre.trim(), stats: { ligne1: pl(V.length, 'espèce observée', 'espèces observées'), ligne2: J.length > 1 ? `${J.length} observations` : '1 observation', ligne3: J[0].date === J[J.length - 1].date ? fLong(J[0].date) : `du ${fShort(J[0].date)} au ${fShort(J[J.length - 1].date)}` }, credits: L => creditLines(L), onStep: n => { b.textContent = `Création… page ${n}`; } });
+      if (box.isConnected) remettre(box, blob, `carnet-australie-souvenir-${today()}.pdf`);
+    } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Créer le PDF'; toast('Le PDF n’a pas pu être créé.'); }
+  };
+  etatHL();
+}
+const LIC = { 'cc0': ['CC0, domaine public', 'https://creativecommons.org/publicdomain/zero/1.0/deed.fr'], 'cc-by': ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.fr'], 'cc-by-sa': ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/deed.fr'], 'cc-by-nc': ['CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/deed.fr'], 'cc-by-nc-sa': ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr'] };
+const NOTE = ['Les dessins sont des esquisses tirées de photos publiées sur iNaturalist (inaturalist.org). Chaque photo a été modifiée : animal détouré, puis redessiné au crayon. Les photos restent la propriété de leurs auteurs, cités par numéro de case.', 'Une grande partie des photos est sous licence non commerciale (NC) : ce carnet est destiné à un usage personnel et ne doit pas être vendu.', 'Faute de bonne photo libre, les cases 062, 391 et 419 montrent une espèce très proche. Dans les cases 022, 291, 292 et 295, le bout de la queue a été complété ; case 334, les doigts cachés par l’herbe.'];
+const parLic = L => Object.entries(LIC).map(([k, v]) => [k, v, L.filter(s => s.lic === k)]).filter(x => x[2].length);
+const creditLines = L => [...NOTE, ...parLic(L).flatMap(([, v, S]) => ['', `${v[0]} (${v[1].replace(/https:\/\/|\/deed\.fr/g, '')})`, S.map(s => `${s.num} ${s.who}`).join(' · ')])];
+function credits() { view.innerHTML = `<div class="barre">${back('#/plus').replace('Carnet</a>', 'Réglages</a>')}</div><section class="bloc credits"><h1>Crédits des dessins</h1>${NOTE.map(t => `<p>${esc(t)}</p>`).join('')}${parLic(species).map(([, v, S]) => `<h2><a target="_blank" rel="noopener" href="${v[1]}">${v[0]}</a></h2><p>${S.map(s => `${s.num} ${esc(s.who)}`).join(' · ')}</p>`).join('')}<h2>Carte et polices</h2><p>Contours et villes : Natural Earth, domaine public. Polices Fraunces et Work Sans, licence SIL Open Font.</p></section>`; view.onclick = null; }
+
+/* ---------- hors ligne ---------- */
+let hl = { n: 0, ok: false };
+async function etatHL() { const e = $('#hl'); if (!e) return; e.textContent = !('caches' in window) ? 'Le mode hors ligne n’est pas disponible ici.' : hl.ok ? 'Les 420 dessins sont enregistrés : le carnet fonctionne sans réseau.' : `Préparation du mode hors ligne : ${hl.n} dessins sur 420. Garde l’appli ouverte avec du réseau.`; }
+async function precharge() {
+  if (!('caches' in window) || !navigator.serviceWorker?.controller) return;
+  const c = await caches.open('dessins-v1'), have = new Set((await c.keys()).map(r => r.url)), todo = species.map(s => new URL(s.img, location.href).href).filter(u => !have.has(u)); hl.n = 420 - todo.length; hl.ok = !todo.length; etatHL(); if (hl.ok) return;
+  let ko = 0; const w = async () => { while (todo.length && ko < 6) { const u = todo.shift(); try { const r = await fetch(u); if (!r.ok) throw 0; if (!await c.match(u)) await c.put(u, r); hl.n++; if (hl.n % 10 === 0) etatHL(); } catch { ko++; todo.push(u); } } };
+  await Promise.all(Array.from({ length: 6 }, w)); hl.ok = !todo.length; etatHL(); if (hl.ok) { if (!$('#toast').classList.contains('on')) toast('Carnet prêt à être utilisé sans réseau.', '', null, 3000); } else addEventListener('online', precharge, { once: true });
+}
+async function sw() {
+  if (!('serviceWorker' in navigator)) return; let recharge = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (recharge) location.reload(); else { recharge = true; precharge(); } });
+  try { const r = await navigator.serviceWorker.register('./sw.js'); const dit = () => { if (r.waiting && navigator.serviceWorker.controller) toast('Une nouvelle version du carnet est prête.', 'Mettre à jour', () => r.waiting.postMessage('maj'), 0); }; dit(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed') dit(); }); }); } catch (e) { console.warn(e); }
+  precharge();
+}
+
+/* ---------- installation ---------- */
+function installer() {
+  tabs.hidden = true; view.className = 'v-inst';
+  view.innerHTML = `<div class="inst"><img src="./icons/icon-180.png" alt="" width="96" height="96"><p class="sur">Carnet d’observation</p><h1>Faune d’Australie</h1><p>Un carnet de 420 animaux à tamponner, qui fonctionne sans réseau. Installe-le d’abord sur ton iPhone :</p><ol><li><span>Dans Safari, touche <svg viewBox="0 0 24 24" aria-label="Partager"><path d="M12 15V3.5M8 7l4-4 4 4M7 11H5.5v9.5h13V11H17"/></svg> <strong>Partager</strong>. S’il n’est pas visible, touche d’abord <strong>···</strong></span></li><li><span>Choisis <strong>Sur l’écran d’accueil</strong>, puis <strong>Ajouter</strong></span></li><li><span>Ouvre <strong>Australie</strong> depuis l’écran d’accueil</span></li></ol><button type="button" class="lien">Continuer dans le navigateur</button><p class="aide">Sans installation, Safari peut effacer tes observations après quelques jours sans visite. Et elles ne suivront pas dans l’appli installée.</p></div>`;
+  $('button', view).onclick = () => { sessionStorage.setItem('nav', '1'); demarre(); };
+}
+async function charge() { obs = (await DB.all('obs')).map(o => ({ lieu: '', notes: '', n: 1, zoo: false, photos: [], lat: null, lon: null, rot: -.2, cree: 0, maj: 0, ...o })); extra = await DB.all('extra'); }
+async function demarre() {
+  try { await DB.open(); await charge(); cfg = { ...cfg, ...(await DB.get('meta', 'cfg') || {}) }; } catch (e) { console.error(e); view.innerHTML = '<div class="vide"><p>Le stockage du navigateur est bloqué. Quitte la navigation privée, puis rouvre le carnet.</p></div>'; return; }
+  await document.fonts?.load("700 27px 'Work Sans'").catch(() => { }); await document.fonts?.load("700 52px 'Fraunces'").catch(() => { });
+  addEventListener('hashchange', route); route(); sw();
+}
+if (ios && !standalone && !sessionStorage.getItem('nav')) installer(); else demarre();

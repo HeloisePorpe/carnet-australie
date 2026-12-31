@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Carnet d’Australie</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Carnet d’observation de la faune d’Australie, à tamponner.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'">
+<meta name="theme-color" content="#EEDFBD">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Australie">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="preload" href="./fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./fonts/worksans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main id="view" tabindex="-1"><p class="boot">Ouverture du carnet…</p></main>
+<nav id="tabs" aria-label="Rubriques" hidden></nav>
+<div id="stage" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Ce carnet a besoin de JavaScript.</noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
