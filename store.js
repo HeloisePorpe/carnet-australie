@@ -53,9 +53,9 @@ export async function photoURL(id) {
 function b64(buf) { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode.apply(null, a.subarray(i, i + 32768)); return btoa(s); }
 function unb64(s) { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a.buffer; }
 
-export async function exportBlob() {
+export async function exportBlob(defis = {}) {
   const obs = await all('obs'), extra = await all('extra');
-  const parts = ['{"app":"carnet-australie","version":1,"date":' + JSON.stringify(new Date().toISOString()) + ',"extra":' + JSON.stringify(extra) + ',"obs":' + JSON.stringify(obs) + ',"photos":['];
+  const parts = ['{"app":"carnet-australie","version":1,"date":' + JSON.stringify(new Date().toISOString()) + ',"defis":' + JSON.stringify(defis) + ',"extra":' + JSON.stringify(extra) + ',"obs":' + JSON.stringify(obs) + ',"photos":['];
   let first = true;
   for (const id of await keys('photos')) {
     const p = await get('photos', id);
@@ -75,5 +75,6 @@ export async function importText(txt) {
     const m = mine.get(o.id); if (m && (m.maj || 0) >= (o.maj || 0)) continue;
     await put('obs', { ...o, photos: Array.isArray(o.photos) ? o.photos : [] }); n++;
   }
-  return { n, total: j.obs.length };
+  const D = {}; for (const [k, d] of Object.entries(j.defis || {})) if (/^\d{4}-\d\d$/.test(k) && Array.isArray(d?.ids) && d.ids.every(Number.isInteger)) D[k] = { e: String(d.e || ''), ids: d.ids };
+  return { n, total: j.obs.length, defis: D };
 }

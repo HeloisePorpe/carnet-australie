@@ -26,5 +26,7 @@ export const BADGES = [
   ['Grand voyageur', '4 États ou territoires (position enregistrée)', 4, x => x.etats.size],
   ['Tour d’Australie', 'Les 8 États et territoires', 8, x => x.etats.size],
   ['Vieille connaissance', 'La même espèce observée 5 fois', 5, x => x.maxFois],
+  ['Défi relevé', 'Réussir un défi du mois', 1, x => x.defis],
+  ['Au fil des saisons', 'Réussir 6 défis du mois', 6, x => x.defis],
   ['Album photo', '10 photos ajoutées', 10, x => x.photos],
 ].map(([n, d, but, f]) => ({ n, d, but, f }));

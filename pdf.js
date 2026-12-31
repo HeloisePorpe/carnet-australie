@@ -1,6 +1,6 @@
 /* Souvenir PDF au format A5 : chaque page est dessinée puis enregistrée en JPEG dans un PDF écrit à la main. */
 import { stampCanvas } from './stamp.js';
-const W = 1240, H = 1754, PAGE = '#EEDFBD', CARD = '#F6ECD3', GOLD = '#B08A3C', SOFT = '#D2B676', INK = '#2A1D0E', BODY = '#4A3822', MUTED = '#6A5438';
+const W = 1240, H = 1754, PAGE = '#FFF9EC', CARD = '#FFFDF6', GOLD = '#C9A65A', SOFT = '#E9D9B0', INK = '#2A1D0E', BODY = '#4A3822', MUTED = '#6A5438';
 const SE = "'Fraunces', Georgia, serif", SA = "'Work Sans', Arial, sans-serif";
 const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 function lines(c, t, w, max = 99) {
@@ -11,7 +11,7 @@ export async function build({ seen, all, groups, obs, stats, photo, fmt, onlySee
   await Promise.all(['600 40px Fraunces', 'italic 400 30px Fraunces', '400 24px "Work Sans"', '600 24px "Work Sans"', '700 24px "Work Sans"'].map(f => document.fonts.load(f, 'Éa')));
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); const pages = []; let no = 0;
   const T = (t, x, y, f, col = INK, al = 'left') => { c.font = f; c.fillStyle = col; c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillText(t, x, y); };
-  function fresh(head, col = '#1D3A32') {
+  function fresh(head, col = '#0E4F4A') {
     c.globalAlpha = 1; c.fillStyle = PAGE; c.fillRect(0, 0, W, H); c.strokeStyle = GOLD; c.lineWidth = 3.5; c.strokeRect(40, 40, W - 80, H - 80); c.strokeStyle = SOFT; c.lineWidth = 1.7; c.strokeRect(51, 51, W - 102, H - 102);
     for (const [x, y] of [[41, 41], [W - 41, 41], [41, H - 41], [W - 41, H - 41]]) { c.beginPath(); c.moveTo(x, y - 11); c.lineTo(x + 11, y); c.lineTo(x, y + 11); c.lineTo(x - 11, y); c.closePath(); c.fillStyle = PAGE; c.fill(); c.strokeStyle = GOLD; c.lineWidth = 2.6; c.stroke(); }
     if (head) { T(head.toUpperCase(), W / 2, 104, `600 26px ${SA}`, col, 'center'); const w = c.measureText(head.toUpperCase()).width / 2 + 30; c.strokeStyle = GOLD; c.lineWidth = 2; c.beginPath(); c.moveTo(76, 95); c.lineTo(W / 2 - w, 95); c.moveTo(W / 2 + w, 95); c.lineTo(W - 76, 95); c.stroke(); }
@@ -19,11 +19,11 @@ export async function build({ seen, all, groups, obs, stats, photo, fmt, onlySee
   async function done(num = true) { no++; if (num) T(String(no), W - 78, H - 66, `400 24px ${SA}`, MUTED, 'right'); const b = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', .86)); pages.push(new Uint8Array(await b.arrayBuffer())); onStep(pages.length); await new Promise(r => setTimeout(r)); }
   function fitImg(im, x, y, w, h) { const k = Math.min(w / im.width, h / im.height); c.drawImage(im, x + (w - im.width * k) / 2, y + (h - im.height * k) / 2, im.width * k, im.height * k); }
 
-  fresh(); T('CARNET D’OBSERVATION', W / 2, 470, `600 34px ${SA}`, '#1D3A32', 'center'); T('Faune d’Australie', W / 2, 610, `600 108px ${SE}`, INK, 'center');
+  fresh(); T('CARNET D’OBSERVATION', W / 2, 470, `600 34px ${SA}`, '#0E4F4A', 'center'); T('Faune d’Australie', W / 2, 610, `600 108px ${SE}`, INK, 'center');
   c.strokeStyle = GOLD; c.lineWidth = 3; c.beginPath(); c.moveTo(W / 2 - 170, 680); c.lineTo(W / 2 + 170, 680); c.stroke();
   if (title) T(title, W / 2, 770, `italic 400 50px ${SE}`, BODY, 'center');
   T(stats.ligne1, W / 2, 1010, `600 54px ${SE}`, INK, 'center'); T(stats.ligne2, W / 2, 1080, `400 32px ${SA}`, BODY, 'center'); T(stats.ligne3, W / 2, 1130, `400 32px ${SA}`, BODY, 'center');
-  if (obs[0]) { const o = obs[obs.length - 1]; c.save(); c.translate(W / 2, 1400); c.rotate(-.16); c.globalAlpha = .9; c.drawImage(stampCanvas(o, '#9A3B1C', 'Souvenir', 600), -170, -170, 340, 340); c.restore(); }
+  if (obs[0]) { const o = obs[obs.length - 1]; c.save(); c.translate(W / 2, 1400); c.rotate(-.16); c.globalAlpha = .9; c.drawImage(stampCanvas(o, '#B9441F', 'Souvenir', 600), -170, -170, 340, 340); c.restore(); }
   await done(false);
 
   for (let g = 0; g < groups.length; g++) {
@@ -33,12 +33,14 @@ export async function build({ seen, all, groups, obs, stats, photo, fmt, onlySee
       for (let j = 0; j < 8 && q + j < L.length; j++) {
         const s = L[q + j], w = 532, h = 366, x = 76 + (j % 2) * (w + 24), y = 140 + (j >> 1) * (h + 22);
         c.globalAlpha = 1; c.fillStyle = CARD; c.fillRect(x, y, w, h); c.strokeStyle = GOLD; c.lineWidth = 3.5; c.strokeRect(x, y, w, h); c.strokeStyle = SOFT; c.lineWidth = 1.7; c.strokeRect(x + 10, y + 10, w - 20, h - 20);
-        if (s.img) { const im = await load(s.img); if (im) { c.globalAlpha = .66; fitImg(im, x + 32, y + 24, w - 64, h - 84); c.globalAlpha = 1; } }
-        c.beginPath(); c.arc(x + w - 53, y + 50, 30, 0, 7); c.fillStyle = CARD; c.fill(); c.strokeStyle = GOLD; c.lineWidth = 2.2; c.stroke(); T(s.num, x + w - 53, y + 59, `600 25px ${SA}`, groups[g].c, 'center');
-        c.font = `600 36px ${SE}`; const nl = lines(c, s.fr, w - 90, 2); let yy = y + 156 - (nl.length - 1) * 20; for (const l of nl) { T(l, x + w / 2, yy, `600 36px ${SE}`, INK, 'center'); yy += 40; }
+        const vu = s.obs.length && s.img, ti = vu ? await load(s.col) || await load(s.img) : s.img && await load(s.img);
+        if (vu) { c.save(); c.globalAlpha = .1; c.fillStyle = groups[g].c; c.fillRect(x + 2, y + 2, w - 4, h - 4); c.restore(); }
+        if (ti) { c.globalAlpha = vu ? 1 : .66; if (vu) fitImg(ti, x + 26, y + 22, w - 216, h - 204); else fitImg(ti, x + 32, y + 24, w - 64, h - 84); c.globalAlpha = 1; }
+        c.beginPath(); c.arc(x + w - 53, y + 50, 30, 0, 7); c.fillStyle = groups[g].c; c.fill(); T(s.num, x + w - 53, y + 59, `600 25px ${SA}`, '#fff', 'center');
+        c.font = `600 36px ${SE}`; const nl = lines(c, s.fr, w - (vu ? 60 : 90), vu ? 1 : 2); let yy = vu ? y + 238 : y + 156 - (nl.length - 1) * 20; for (const l of nl) { T(l, x + w / 2, yy, `600 36px ${SE}`, INK, 'center'); yy += 40; }
         if (s.sci) { T(s.sci, x + w / 2, yy - 4, `italic 400 26px ${SE}`, '#3F2E19', 'center'); yy += 34; } if (s.size) { T(s.size, x + w / 2, yy, `600 24px ${SA}`, BODY, 'center'); yy += 32; }
-        if (s.place) { c.font = `400 22px ${SA}`; T(lines(c, s.place, w - 60, 1)[0], x + w / 2, yy, `400 22px ${SA}`, BODY, 'center'); }
-        const o = s.obs[0]; if (o) { c.font = `400 22px ${SA}`; T(lines(c, fmt(o.date) + (o.lieu ? ' · ' + o.lieu : ''), w - 70, 1)[0], x + 32, y + h - 28, `600 22px ${SA}`, INK); c.save(); c.translate(x + w - 112, y + h - 122); c.rotate(o.rot || -.2); c.globalAlpha = .8; c.globalCompositeOperation = 'multiply'; c.drawImage(stampCanvas(o, groups[g].c, groups[g].n, 420), -95, -95, 190, 190); c.restore(); }
+        if (s.place && !vu) { c.font = `400 22px ${SA}`; T(lines(c, s.place, w - 60, 1)[0], x + w / 2, yy, `400 22px ${SA}`, BODY, 'center'); }
+        const o = s.obs[0]; if (o) { c.font = `400 22px ${SA}`; T(lines(c, fmt(o.date) + (o.lieu ? ' · ' + o.lieu : ''), w - 70, 1)[0], x + 32, y + h - 28, `600 22px ${SA}`, INK); c.save(); c.translate(x + w - (vu ? 104 : 112), vu ? y + 126 : y + h - 122); if (vu) c.scale(.82, .82); c.rotate(o.rot || -.2); c.globalAlpha = .8; c.globalCompositeOperation = 'multiply'; c.drawImage(stampCanvas(o, groups[g].c, groups[g].n, 420), -95, -95, 190, 190); c.restore(); }
         else { T('Date', x + 32, y + h - 28, `400 22px ${SA}`, MUTED); T('Lieu', x + 250, y + h - 28, `400 22px ${SA}`, MUTED); c.strokeStyle = '#B89B5E'; c.lineWidth = 2; c.setLineDash([2, 5]); c.beginPath(); c.moveTo(x + 92, y + h - 26); c.lineTo(x + 226, y + h - 26); c.moveTo(x + 306, y + h - 26); c.lineTo(x + w - 32, y + h - 26); c.stroke(); c.setLineDash([]); }
       }
       await done();
