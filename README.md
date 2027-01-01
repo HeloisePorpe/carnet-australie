@@ -1,6 +1,6 @@
 # Carnet d’observation – Faune d’Australie
 
-Application web à installer sur l’écran d’accueil d’un iPhone. 420 espèces à observer et à tamponner, sans réseau.
+Application web à installer sur l’écran d’accueil d’un iPhone. 423 espèces à observer et à tamponner, sans réseau.
 
 - Les observations et les photos restent sur le téléphone ; rien n’est envoyé.
 - Aucune dépendance, aucune étape de construction : le dossier se sert tel quel (GitHub Pages).

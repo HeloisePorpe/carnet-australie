@@ -9,7 +9,7 @@ export const BADGES = [
   ['Naturaliste', '50 espèces', 50, x => x.sp.size],
   ['Grand pisteur', '100 espèces', 100, x => x.sp.size],
   ['Mémoire du bush', '200 espèces', 200, x => x.sp.size],
-  ['Carnet complet', 'Les 420 espèces', 420, x => x.sp.size - x.autres],
+  ['Carnet complet', 'Les 423 espèces', 423, x => x.sp.size - x.autres],
   ['Touche-à-tout', 'Une espèce dans chacune des six sections', 6, x => x.parGroupe.filter(Boolean).length],
   ['Bondissants', '5 kangourous, wallabies ou cousins', 5, seen([...R(6, 26)])],
   ['Ils pondent !', 'L’ornithorynque et l’échidné', 2, seen([1, 2])],
