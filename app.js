@@ -20,7 +20,7 @@ const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* un dessin refait change de nom de fichier, sinon l'ancien resterait en cache */
-const fich = n => String(n).padStart(3, '0') + (n > 420 ? 'b' : '');
+const fich = n => String(n).padStart(3, '0') + ({ 421: 'c', 422: 'c', 423: 'b' }[n] || '');
 const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${fich(n)}.webp`, col: `./col3/${fich(n)}.webp`, et: ETATS[n] || '' }));
 const byId = new Map(species.map(s => [s.id, s]));
 let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '', etat: '', defis: {} };
