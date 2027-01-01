@@ -1,6 +1,6 @@
 /* Hors ligne : la coquille de l'appli et les dessins sont gardés dans deux caches séparés,
    pour qu'une mise à jour de l'appli ne retélécharge pas les dessins. */
-const SHELL = 'coquille-v8', IMGS = 'dessins-v1';
+const SHELL = 'coquille-v9', IMGS = 'dessins-v1';
 const FILES = ['./', './index.html', './styles.css', './app.js', './store.js', './stamp.js', './map.js', './pdf.js', './badges.js', './data.js', './danger.js', './regions.js', './postale.js', './lieux.js', './lieux-data.js', './choisir.js', './manifest.webmanifest',
   './fonts/fraunces.woff2', './fonts/fraunces-i.woff2', './fonts/worksans.woff2', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

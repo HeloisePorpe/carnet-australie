@@ -19,11 +19,16 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${String(n).padStart(3, '0')}.webp`, col: `./col3/${String(n).padStart(3, '0')}.webp`, et: ETATS[n] || '' }));
+/* un dessin refait change de nom de fichier, sinon l'ancien resterait en cache */
+const fich = n => String(n).padStart(3, '0') + (n > 420 ? 'b' : '');
+const species = SPECIES.map(([n, g, fr, sci, en, size, place, who, lic]) => ({ id: n, num: String(n).padStart(3, '0'), g, fr, sci, en, size, place, who, lic, img: `./img/${fich(n)}.webp`, col: `./col3/${fich(n)}.webp`, et: ETATS[n] || '' }));
 const byId = new Map(species.map(s => [s.id, s]));
 let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '', etat: '', defis: {} };
 const F = { q: '', g: -1, vu: 'tout' };
 let cleanup = null, scrollHome = 0;
+/* recherche et position survivent si le téléphone recharge la page en arrière-plan */
+try { const x = JSON.parse(sessionStorage.getItem('filtres')); if (x) { Object.assign(F, x.F); scrollHome = x.y; } } catch { }
+const garde = () => { try { sessionStorage.setItem('filtres', JSON.stringify({ F, y: scrollHome })); } catch { } };
 
 const PHX = new Map(); // photos des espèces ajoutées : id -> adresse locale
 const photosX = async () => { for (const x of extra) if (x.ph && !PHX.has(x.ph)) { const u = await DB.photoURL(x.ph); if (u) PHX.set(x.ph, u); } };
@@ -63,7 +68,7 @@ async function route() {
 }
 const back = (h = '#/') => `<a class="back" href="${h}" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>Carnet</a>`;
 let depth = 0;
-document.addEventListener('click', e => { const a = e.target.closest('a[href^="#/"]'); if (!a) return; if (a.hasAttribute('data-back') && depth > 0) { e.preventDefault(); depth--; history.back(); } else if (!a.hasAttribute('data-back')) depth++; if (location.hash === '' || location.hash === '#/') scrollHome = scrollY; });
+document.addEventListener('click', e => { const a = e.target.closest('a[href^="#/"]'); if (!a) return; if (a.hasAttribute('data-back') && depth > 0) { e.preventDefault(); depth--; history.back(); } else if (!a.hasAttribute('data-back')) depth++; if (location.hash === '' || location.hash === '#/') { scrollHome = scrollY; garde(); } });
 
 /* ---------- carnet ---------- */
 const orn = (t, c, r = '') => `<h2 class="orn" style="--c:${c}"><i></i><b></b><span>${esc(t)}</span><b></b><i></i>${r}</h2>`;
@@ -88,7 +93,7 @@ function carnet() {
   choix.onchange = () => { cfg.etat = choix.value; saveCfg(); draw(); remonte(); };
   function draw() {
     if (!$('#etn')) return;
-    $('#etn').textContent = cfg.etat ? OZ[cfg.etat][0] : 'Partout'; $('.etat').classList.toggle('on', !!cfg.etat); $('#defi').innerHTML = F.q.trim() ? '' : defiHTML();
+    $('#etn').textContent = cfg.etat ? OZ[cfg.etat][0] : 'Partout'; $('.etat').classList.toggle('on', !!cfg.etat); $('#defi').innerHTML = defiHTML(); F.q.trim() ? list.after($('#defi')) : list.before($('#defi')); garde();
     $$('[data-g]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === F.g)); $$('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.vu));
     const idx = new Map(); for (const o of obs) { if (!idx.has(o.sp)) idx.set(o.sp, []); idx.get(o.sp).push(o); } idx.forEach(L => L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree));
     const q = norm(F.q).trim().split(/\s+/).filter(Boolean); let n = 0, h = '';
@@ -241,7 +246,6 @@ function fiche(s) {
     if (occ) return; occ = true; wake(); await flush();
     const avant = gagnes(), now = Date.now(), i = ofSp(s.id).length, o = { id: DB.uid(), sp: s.id, date: today(), lieu: '', lat: null, lon: null, approx: false, n: 1, zoo: false, notes: '', photos: [], rot: +(-.42 + Math.random() * .62).toFixed(3), cree: now, maj: now };
     try { await DB.put('obs', o); } catch (e) { occ = false; return fail(e); }
-    if (F.q) { F.q = ''; scrollHome = 0; }
     if (!obs.length && navigator.storage?.persist) navigator.storage.persist().catch(() => { });
     obs.push(o); ouvert = o.id; let b = $('.grande'), coul = null;
     if (!i && s.img) { obs.pop(); b.outerHTML = big(true); obs.push(o); b = $('.grande'); coul = new Image(); coul.src = s.col; await Promise.race([coul.decode().catch(() => { coul = null; }), new Promise(r => setTimeout(r, 1500))]); }
