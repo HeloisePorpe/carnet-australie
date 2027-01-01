@@ -338,7 +338,7 @@ function plus() {
   view.innerHTML = `<header class="tete simple"><h1>Réglages</h1></header>
   <section class="bloc"><h2>Sauvegarde</h2><p>Tes ${pl(obs.length, 'observation')} et ${pl(nph, 'photo')} existent uniquement sur ce téléphone. Une sauvegarde permet de tout retrouver si tu le perds ou si tu en changes.</p><p class="aide">${cfg.sauve ? 'Dernière sauvegarde : ' + new Date(cfg.sauve).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Aucune sauvegarde pour l’instant.'}</p><div id="sv"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Préparer une sauvegarde</button></div><label class="btn sec">Restaurer une sauvegarde<input type="file" id="rest" accept=".json,application/json"></label><p class="aide">Restaurer ajoute les observations du fichier à celles déjà présentes, sans rien effacer.</p></section>
   <section class="bloc"><h2>Carnet souvenir en PDF</h2><p>Les cases tamponnées, puis ton journal avec notes et photos.</p><label>Titre sous la couverture <em>facultatif</em><input id="titre" maxlength="48" value="${esc(cfg.titre)}" placeholder="Voyage 2027"></label><label class="rang bascule"><span>Inclure aussi les espèces non vues</span><input type="checkbox" id="tout"><i></i></label><div id="pdf"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Créer le PDF</button></div>${obs.length ? '' : '<p class="aide">Disponible dès le premier tampon.</p>'}</section>
-  <section class="bloc"><h2>Options</h2><label class="rang bascule"><span>Son du tampon</span><input type="checkbox" id="son" ${cfg.son ? 'checked' : ''}><i></i></label><p class="aide" id="hl">Vérification du mode hors ligne…</p></section>
+  <section class="bloc"><h2>Options</h2><label class="rang bascule"><span>Son du tampon</span><input type="checkbox" id="son" ${cfg.son ? 'checked' : ''}><i></i></label><p class="aide" id="hl">Vérification du mode hors ligne…</p><button type="button" class="btn sec" id="maj">Chercher une mise à jour</button><p class="aide" id="majt" aria-live="polite"></p></section>
   <section class="bloc"><h2>En cas d’urgence</h2>${TEL}<p>Les fiches des animaux à risque indiquent les premiers gestes, même sans réseau. Dans la recherche, tape « dangereux ». Elles résument des conseils officiels australiens et ne remplacent pas une formation aux premiers secours.</p><p class="aide">Sources, consultées en décembre 2026 : ${SOURCES.map(([n, u]) => `<a target="_blank" rel="noopener" href="${u}">${esc(n)}</a>`).join(', ')}.</p></section>
   <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu indiqué est un bon endroit pour voir l’animal ; il peut aussi vivre ailleurs en Australie.</p><p>Les États et la saison du défi viennent des observations publiées sur iNaturalist : ils montrent où et quand chaque animal est signalé, pas une aire de répartition officielle.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part. Seule exception : quand tu ouvres « Sur la carte » avec du réseau, le fond vient d’OpenStreetMap, qui reçoit la zone affichée.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
   $('#sv button').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Préparation…'; try { await flush(); const m = Date.now(), blob = await DB.exportBlob(cfg.defis); remettre($('#sv'), blob, `carnet-australie-${today()}.json`, () => { cfg.sauve = m; saveCfg(); toast('Sauvegarde faite. Garde le fichier ailleurs que sur ce téléphone.', '', null, 6000); }); } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Préparer une sauvegarde'; toast('La sauvegarde a échoué.'); } };
@@ -352,6 +352,7 @@ function plus() {
       if (box.isConnected) remettre(box, blob, `carnet-australie-souvenir-${today()}.pdf`);
     } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Créer le PDF'; toast('Le PDF n’a pas pu être créé.'); }
   };
+  $('#maj').onclick = e => chercheMaj(e.currentTarget, $('#majt'));
   etatHL();
 }
 const LIC = { 'cc0': ['CC0, domaine public', 'https://creativecommons.org/publicdomain/zero/1.0/deed.fr'], 'cc-by': ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/deed.fr'], 'cc-by-sa': ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/deed.fr'], 'cc-by-nc': ['CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/deed.fr'], 'cc-by-nc-sa': ['CC BY-NC-SA 4.0', 'https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr'] };
@@ -369,10 +370,30 @@ async function precharge() {
   let ko = 0; const w = async () => { while (todo.length && ko < 6) { const u = todo.shift(); try { const r = await fetch(u); if (!r.ok) throw 0; if (!await c.match(u)) await c.put(u, r); hl.n++; if (hl.n % 10 === 0) etatHL(); } catch { ko++; todo.push(u); } } };
   await Promise.all(Array.from({ length: 6 }, w)); hl.ok = !todo.length; etatHL(); if (hl.ok) { if (!$('#toast').classList.contains('on')) toast('Carnet prêt à être utilisé sans réseau.', '', null, 3000); } else addEventListener('online', precharge, { once: true });
 }
+let reg = null;
+async function chercheMaj(b, t) {
+  if (!reg) { t.textContent = 'Les mises à jour ne sont pas disponibles ici.'; return; }
+  b.disabled = true; t.textContent = 'Recherche…';
+  try {
+    if (!reg.waiting) {
+      await reg.update(); const n = reg.installing;
+      if (n) { t.textContent = 'Nouvelle version trouvée, téléchargement…'; await new Promise((ok, ko) => { const f = () => { if (n.state === 'installed') ok(); else if (n.state === 'redundant') ko(new Error('installation')); }; n.addEventListener('statechange', f); f(); }); }
+    }
+    if (reg.waiting) { t.textContent = 'Installation…'; await flush(); reg.waiting.postMessage('maj'); return; }
+    t.textContent = 'Tu as la dernière version.';
+  } catch (e) { console.warn(e); t.textContent = navigator.onLine ? 'La recherche a échoué. Réessaie dans un moment.' : 'Il faut du réseau pour chercher une mise à jour.'; }
+  b.disabled = false;
+}
 async function sw() {
   if (!('serviceWorker' in navigator)) return; let recharge = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (recharge) location.reload(); else { recharge = true; precharge(); } });
-  try { const r = await navigator.serviceWorker.register('./sw.js'); const dit = () => { if (r.waiting && navigator.serviceWorker.controller) toast('Une nouvelle version du carnet est prête.', 'Mettre à jour', () => r.waiting.postMessage('maj'), 0); }; dit(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed') dit(); }); }); } catch (e) { console.warn(e); }
+  try {
+    const r = reg = await navigator.serviceWorker.register('./sw.js');
+    const dit = () => { if (r.waiting && navigator.serviceWorker.controller) toast('Une nouvelle version du carnet est prête.', 'Mettre à jour', async () => { await flush(); r.waiting?.postMessage('maj'); }, 0); };
+    dit(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed') dit(); }); });
+    /* l'appli reste souvent ouverte en arrière-plan : on cherche aussi à chaque retour */
+    let vu = Date.now(); document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (r.waiting) return dit(); if (Date.now() - vu > 60000) { vu = Date.now(); r.update().catch(() => { }); } });
+  } catch (e) { console.warn(e); }
   precharge();
 }
 
