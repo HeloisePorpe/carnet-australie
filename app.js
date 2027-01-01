@@ -25,7 +25,9 @@ let obs = [], extra = [], cfg = { son: true, sauve: 0, titre: '', etat: '', defi
 const F = { q: '', g: -1, vu: 'tout' };
 let cleanup = null, scrollHome = 0;
 
-const xs = x => ({ id: x.id, num: '+', g: x.g, fr: x.fr, sci: x.sci || '', en: '', size: '', place: '', img: null, perso: true });
+const PHX = new Map(); // photos des espèces ajoutées : id -> adresse locale
+const photosX = async () => { for (const x of extra) if (x.ph && !PHX.has(x.ph)) { const u = await DB.photoURL(x.ph); if (u) PHX.set(x.ph, u); } };
+const xs = x => ({ id: x.id, num: '+', g: x.g, fr: x.fr, sci: x.sci || '', en: x.en || '', size: '', place: '', img: PHX.get(x.ph) || null, col: PHX.get(x.ph) || null, perso: true });
 const every = () => [...species, ...extra.map(xs)];
 const sp = id => byId.get(id) || (extra.find(x => x.id === id) ? xs(extra.find(x => x.id === id)) : null);
 const ofSp = id => obs.filter(o => o.sp === id).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree);
@@ -67,7 +69,7 @@ document.addEventListener('click', e => { const a = e.target.closest('a[href^="#
 const orn = (t, c, r = '') => `<h2 class="orn" style="--c:${c}"><i></i><b></b><span>${esc(t)}</span><b></b><i></i>${r}</h2>`;
 function cardHTML(s, L) {
   const o = L && L[0], c = GROUPS[s.g].c;
-  return `<a class="card${o && s.img ? ' vu' : ''}" href="#/e/${encodeURIComponent(s.id)}" style="--c:${c}">${s.img ? `<img class="dess" src="${o ? s.col : s.img}" alt="" loading="lazy" decoding="async">` : ''}${signe(s, 'sig')}<span class="num">${s.num}</span><span class="nom">${esc(s.fr)}</span>${s.sci ? `<span class="sci">${esc(s.sci)}</span>` : ''}${s.size ? `<span class="tail">${esc(s.size)}</span>` : ''}${s.place ? `<span class="lieu">${esc(s.place)}</span>` : ''}${o ? `<span class="fait">${fShort(o.date)}${o.lieu ? ' · ' + esc(o.lieu) : ''}</span><img class="tamp" data-s="${o.id}" alt="Observé" style="--r:${o.rot}rad">${L.length > 1 ? `<span class="fois">×${L.length}</span>` : ''}` : ''}</a>`;
+  return `<a class="card${(o || s.perso) && s.img ? ' vu' : ''}${s.perso && s.img ? ` pho${o ? '' : ' gris'}` : ''}" href="#/e/${encodeURIComponent(s.id)}" style="--c:${c}">${s.img ? `<img class="dess" src="${o ? s.col : s.img}" alt="" loading="lazy" decoding="async">` : ''}${signe(s, 'sig')}<span class="num">${s.num}</span><span class="nom">${esc(s.fr)}</span>${s.sci ? `<span class="sci">${esc(s.sci)}</span>` : ''}${s.size ? `<span class="tail">${esc(s.size)}</span>` : ''}${s.place ? `<span class="lieu">${esc(s.place)}</span>` : ''}${o ? `<span class="fait">${fShort(o.date)}${o.lieu ? ' · ' + esc(o.lieu) : ''}</span><img class="tamp" data-s="${o.id}" alt="Observé" style="--r:${o.rot}rad">${L.length > 1 ? `<span class="fois">×${L.length}</span>` : ''}` : ''}</a>`;
 }
 let io;
 function lazyStamps(root) {
@@ -85,6 +87,7 @@ function carnet() {
   const list = $('#liste'), choix = $('.etat select'); choix.value = cfg.etat;
   choix.onchange = () => { cfg.etat = choix.value; saveCfg(); draw(); remonte(); };
   function draw() {
+    if (!$('#etn')) return;
     $('#etn').textContent = cfg.etat ? OZ[cfg.etat][0] : 'Partout'; $('.etat').classList.toggle('on', !!cfg.etat); $('#defi').innerHTML = F.q.trim() ? '' : defiHTML();
     $$('[data-g]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.g === F.g)); $$('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === F.vu));
     const idx = new Map(); for (const o of obs) { if (!idx.has(o.sp)) idx.set(o.sp, []); idx.get(o.sp).push(o); } idx.forEach(L => L.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.cree - b.cree));
@@ -126,9 +129,27 @@ function defiHTML() {
 /* ---------- autre espèce ---------- */
 function dialog(html) { const d = document.createElement('dialog'); d.innerHTML = html; document.body.append(d); d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.showModal(); return d; }
 function autre(g, x) {
-  const d = dialog(`<form method="dialog"><h2>${x ? 'Modifier l’espèce' : 'Autre espèce'}</h2><label>Nom<input name="fr" required maxlength="60" value="${esc(x?.fr)}" autocomplete="off"></label><label>Nom scientifique <em>facultatif</em><input name="sci" maxlength="60" value="${esc(x?.sci)}" autocomplete="off" autocapitalize="off"></label><label>Section<select name="g">${GROUPS.map((q, i) => `<option value="${i}" ${i === (x ? x.g : g) ? 'selected' : ''}>${esc(q.n)}</option>`).join('')}</select></label><div class="duo"><button type="button" class="btn sec" data-x>Annuler</button><button class="btn">${x ? 'Enregistrer' : 'Ajouter'}</button></div></form>`);
-  $('[data-x]', d).onclick = () => d.close();
-  $('form', d).onsubmit = async e => { e.preventDefault(); const f = e.target, fr = f.fr.value.trim(); if (!fr) return f.fr.focus(); const y = { id: x?.id || 'x-' + DB.uid(), fr, sci: f.sci.value.trim(), g: +f.g.value }; try { await DB.put('extra', y); extra = extra.filter(q => q.id !== y.id).concat(y); d.close(); if (x) route(); else { depth++; location.hash = '#/e/' + encodeURIComponent(y.id); } } catch (er) { fail(er); } };
+  let ph = x?.ph && PHX.has(x.ph) ? x.ph : null, neuve = null, url = ph && PHX.get(ph), occ = false;
+  const d = dialog(`<form method="dialog"><h2>${x ? 'Modifier l’espèce' : 'Autre espèce'}</h2><label>Nom<input name="fr" required maxlength="60" value="${esc(x?.fr)}" autocomplete="off"></label><label>Nom anglais <em>facultatif</em><input name="en" lang="en" maxlength="60" value="${esc(x?.en)}" autocomplete="off" autocorrect="off" spellcheck="false"></label><label>Nom scientifique <em>facultatif</em><input name="sci" maxlength="60" value="${esc(x?.sci)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label><label>Section<select name="g">${GROUPS.map((q, i) => `<option value="${i}" ${i === (x ? x.g : g) ? 'selected' : ''}>${esc(q.n)}</option>`).join('')}</select></label><div class="phx"></div><div class="duo"><button type="button" class="btn sec" data-x>Annuler</button><button class="btn">${x ? 'Enregistrer' : 'Ajouter'}</button></div></form>`);
+  d.className = 'espece'; const box = $('.phx', d), ok = $('.duo .btn:not(.sec)', d);
+  const montre = () => { box.innerHTML = `${url ? `<img src="${url}" alt="Photo de l’espèce">` : ''}<label class="btn sec"><input type="file" accept="image/*">${url ? 'Changer la photo' : 'Ajouter une photo'}</label>${url ? '<button type="button" class="lien" data-rp>Retirer la photo</button>' : ''}`; }; montre();
+  const oublie = () => { if (neuve) URL.revokeObjectURL(url); neuve = url = null; };
+  box.onchange = async e => {
+    const f = e.target.files?.[0]; if (!f || occ) return; occ = ok.disabled = true; box.classList.add('occ');
+    try { const p = await DB.shrink(f, 1100); oublie(); ph = null; neuve = p; url = URL.createObjectURL(new Blob([p.buf], { type: 'image/jpeg' })); } catch (er) { console.error(er); toast('Cette photo n’a pas pu être lue.'); }
+    occ = ok.disabled = false; box.classList.remove('occ'); montre();
+  };
+  box.onclick = e => { if (e.target.closest('[data-rp]')) { oublie(); ph = null; montre(); } };
+  d.addEventListener('close', oublie); $('[data-x]', d).onclick = () => d.close();
+  $('form', d).onsubmit = async e => {
+    e.preventDefault(); if (occ) return; const f = e.target, fr = f.fr.value.trim(); if (!fr) return f.fr.focus(); occ = ok.disabled = true;
+    try {
+      if (neuve) { await DB.put('photos', neuve); ph = neuve.id; }
+      const y = { id: x?.id || 'x-' + DB.uid(), fr, en: f.en.value.trim(), sci: f.sci.value.trim(), g: +f.g.value, ph }; await DB.put('extra', y);
+      if (x?.ph && x.ph !== ph) { await DB.del('photos', x.ph).catch(() => { }); PHX.delete(x.ph); }
+      extra = extra.filter(q => q.id !== y.id).concat(y); await photosX(); d.close(); if (x) route(); else { depth++; location.hash = '#/e/' + encodeURIComponent(y.id); }
+    } catch (er) { occ = ok.disabled = false; fail(er); }
+  };
 }
 
 /* ---------- fiche ---------- */
@@ -140,7 +161,7 @@ addEventListener('pagehide', flush); document.addEventListener('visibilitychange
 
 function fiche(s) {
   const g = GROUPS[s.g];
-  const big = (av) => { const L = ofSp(s.id), vu = (L.length || av) && s.img; return `<div class="grande${vu ? ' vu' : ''}" style="--c:${g.c}">${s.img ? `<img class="dess" src="${L.length ? s.col : s.img}" alt="Dessin : ${esc(s.fr)}">` : ''}${signe(s, 'sig')}<span class="num">${s.num}</span><h1>${esc(s.fr)}</h1>${s.sci ? `<p class="sci">${esc(s.sci)}</p>` : ''}${s.size ? `<p class="tail">${esc(s.size)}</p>` : ''}${s.place ? `<p class="lieu">${esc(s.place)}</p>` : ''}<div class="traces">${L.slice(0, 5).map((o, i) => trace(o, i)).join('')}</div></div>`; };
+  const big = (av) => { const L = ofSp(s.id), vu = (L.length || av || s.perso) && s.img; return `<div class="grande${vu ? ' vu' : ''}${s.perso && s.img ? ` pho${L.length ? '' : ' gris'}` : ''}" style="--c:${g.c}">${s.img ? `<img class="dess" src="${L.length ? s.col : s.img}" alt="${s.perso ? 'Photo' : 'Dessin'} : ${esc(s.fr)}">` : ''}${signe(s, 'sig')}<span class="num">${s.num}</span><h1>${esc(s.fr)}</h1>${s.sci ? `<p class="sci">${esc(s.sci)}</p>` : ''}${s.size ? `<p class="tail">${esc(s.size)}</p>` : ''}${s.place ? `<p class="lieu">${esc(s.place)}</p>` : ''}<div class="traces">${L.slice(0, 5).map((o, i) => trace(o, i)).join('')}</div></div>`; };
   const trace = (o, i, cl = '') => `<img class="trace ${cl}" src="${stampURL(o, g.c, g.n)}" alt="" style="--r:${o.rot}rad;--x:${POS[i % 5][0]}px;--y:${POS[i % 5][1]}px">`;
   view.innerHTML = `<div class="barre">${back()}${s.perso ? '<button type="button" class="lien" data-mod>Modifier</button>' : ''}</div>${big()}${s.en ? `<p class="ang">En anglais : <strong lang="en">${esc(s.en)}</strong></p>` : ''}${s.et ? `<p class="ang ou">${esc(ouSp(s))}</p>` : ''}
   ${dangerHTML(s)}
@@ -229,7 +250,7 @@ function fiche(s) {
     occ = false; if ($('#obs') !== list) return; await draw(); $('.form', list)?.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
     const n = gagnes().filter(x => !avant.includes(x)); if (n.length) toast(`Badge obtenu : ${n.map(x => x.n).join(', ')}`, 'Voir', () => { depth++; location.hash = '#/progres'; }, 6000);
   };
-  const m = $('[data-mod]'); if (m) m.onclick = () => { const x = extra.find(x => x.id === s.id), d = dialog(`<h2>${esc(s.fr)}</h2><div class="pile"><button type="button" class="btn sec" data-a>Changer le nom ou la section</button><button type="button" class="btn danger" data-b>Supprimer cette espèce${ofSp(s.id).length ? ' et ses observations' : ''}</button><button type="button" class="btn" data-c>Fermer</button></div>`); $('[data-c]', d).onclick = () => d.close(); $('[data-a]', d).onclick = () => { d.close(); autre(x.g, x); }; $('[data-b]', d).onclick = async () => { for (const o of ofSp(s.id)) { await DB.del('obs', o.id); for (const p of o.photos) await DB.del('photos', p); } obs = obs.filter(o => o.sp !== s.id); await DB.del('extra', s.id); extra = extra.filter(q => q.id !== s.id); d.close(); location.replace('#/'); }; };
+  const m = $('[data-mod]'); if (m) m.onclick = () => { const x = extra.find(x => x.id === s.id), d = dialog(`<h2>${esc(s.fr)}</h2><div class="pile"><button type="button" class="btn sec" data-a>Modifier l’espèce</button><button type="button" class="btn danger" data-b>Supprimer cette espèce${ofSp(s.id).length ? ' et ses observations' : ''}</button><button type="button" class="btn" data-c>Fermer</button></div>`); $('[data-c]', d).onclick = () => d.close(); $('[data-a]', d).onclick = () => { d.close(); autre(x.g, x); }; $('[data-b]', d).onclick = async () => { for (const o of ofSp(s.id)) { await DB.del('obs', o.id); for (const p of o.photos) await DB.del('photos', p); } obs = obs.filter(o => o.sp !== s.id); await DB.del('extra', s.id); if (x.ph) await DB.del('photos', x.ph); extra = extra.filter(q => q.id !== s.id); d.close(); location.replace('#/'); }; };
   view.onclick = null; draw();
 }
 
@@ -361,7 +382,7 @@ function installer() {
   view.innerHTML = `<div class="inst"><img src="./icons/icon-180.png" alt="" width="96" height="96"><p class="sur">Carnet d’observation</p><h1>Faune d’Australie</h1><p>Un carnet de 420 animaux à tamponner, qui fonctionne sans réseau. Installe-le d’abord sur ton iPhone :</p><ol><li><span>Dans Safari, touche <svg viewBox="0 0 24 24" aria-label="Partager"><path d="M12 15V3.5M8 7l4-4 4 4M7 11H5.5v9.5h13V11H17"/></svg> <strong>Partager</strong>. S’il n’est pas visible, touche d’abord <strong>···</strong></span></li><li><span>Choisis <strong>Sur l’écran d’accueil</strong>, puis <strong>Ajouter</strong></span></li><li><span>Ouvre <strong>Australie</strong> depuis l’écran d’accueil</span></li></ol><button type="button" class="lien">Continuer dans le navigateur</button><p class="aide">Sans installation, Safari peut effacer tes observations après quelques jours sans visite. Et elles ne suivront pas dans l’appli installée.</p></div>`;
   $('button', view).onclick = () => { sessionStorage.setItem('nav', '1'); demarre(); };
 }
-async function charge() { obs = (await DB.all('obs')).map(o => ({ lieu: '', notes: '', n: 1, zoo: false, photos: [], lat: null, lon: null, rot: -.2, cree: 0, maj: 0, ...o })); extra = await DB.all('extra'); }
+async function charge() { obs = (await DB.all('obs')).map(o => ({ lieu: '', notes: '', n: 1, zoo: false, photos: [], lat: null, lon: null, rot: -.2, cree: 0, maj: 0, ...o })); extra = await DB.all('extra'); await photosX(); }
 async function demarre() {
   try { await DB.open(); await charge(); cfg = { ...cfg, ...(await DB.get('meta', 'cfg') || {}) }; } catch (e) { console.error(e); view.innerHTML = '<div class="vide"><p>Le stockage du navigateur est bloqué. Quitte la navigation privée, puis rouvre le carnet.</p></div>'; return; }
   await document.fonts?.load("700 27px 'Work Sans'").catch(() => { }); await document.fonts?.load("700 52px 'Fraunces'").catch(() => { });

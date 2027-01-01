@@ -60,7 +60,7 @@ export async function build({ seen, all, groups, obs, stats, photo, fmt, onlySee
     }
     await done();
   }
-  { fresh('Crédits des dessins'); let y = 160; c.font = `400 21px ${SA}`; for (const p of credits((onlySeen ? seen : all).filter(s => s.img))) for (const l of lines(c, p, W - 160)) { if (y > H - 100) { await done(); fresh('Crédits des dessins'); y = 160; } T(l, 80, y, `400 21px ${SA}`, BODY); y += 28; c.font = `400 21px ${SA}`; } await done(); }
+  { fresh('Crédits des dessins'); let y = 160; c.font = `400 21px ${SA}`; for (const p of credits((onlySeen ? seen : all).filter(s => s.img && !s.perso))) for (const l of lines(c, p, W - 160)) { if (y > H - 100) { await done(); fresh('Crédits des dessins'); y = 160; } T(l, 80, y, `400 21px ${SA}`, BODY); y += 28; c.font = `400 21px ${SA}`; } await done(); }
 
   const enc = new TextEncoder(), parts = [], off = []; let len = 0; const add = b => { const u = typeof b === 'string' ? enc.encode(b) : b; parts.push(u); len += u.length; }; const obj = (n, f) => { off[n] = len; add(n + ' 0 obj\n'); f(); add('\nendobj\n'); };
   const N = pages.length; add('%PDF-1.4\n'); add(new Uint8Array([37, 226, 227, 207, 211, 10]));
