@@ -153,15 +153,20 @@ function fiche(s) {
     for (const im of $$('[data-ph]', list)) DB.photoURL(im.dataset.ph).then(u => { if (u) im.src = u; });
   }
   const ligne = o => `<button type="button" class="ligne" data-o="${o.id}"><span><strong>${fShort(o.date)}</strong>${o.lieu ? `<span>${esc(o.lieu)}</span>` : ''}${o.notes ? `<span class="nt">${esc(o.notes)}</span>` : ''}${o.n > 1 || o.zoo ? `<span class="nt">${[o.n > 1 ? pl(o.n, 'individu') : '', o.zoo ? 'en captivité' : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>${o.photos.length ? `<img data-ph="${o.photos[0]}" alt="">` : ''}<em>Modifier</em></button>`;
-  const env = o => `<button type="button" class="btn sec poste" data-poste="${o.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.500h18v13H3zM13 5.500v13M16 9h2.500M15.500 13H19M15.500 15.500H19"/></svg>Envoyer en carte postale</button>`;
+  const env = o => `<button type="button" class="btn sec poste" data-poste="${o.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.500h18v13H3zM13 5.500v13M16 9h2.5M15.500 13H19M15.500 15.500H19"/></svg>Envoyer en carte postale</button>`;
   const form = o => `<form class="form" data-f="${o.id}"><label>Date<input type="date" name="date" value="${o.date}" max="${today() > o.date ? today() : o.date}" required></label>
-   <label>Lieu<input name="lieu" value="${esc(o.lieu)}" list="villes" placeholder="Parc, plage, ville…" maxlength="120" autocomplete="off"></label><button type="button" class="btn sec gps" data-gps><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>${o.lat != null ? 'Mettre à jour ma position' : 'Ajouter ma position'}</span></button><p class="aide pos">${posTxt(o)}</p>
+   <label>Lieu<input name="lieu" value="${esc(o.lieu)}" placeholder="Parc, plage, quartier, ville…" maxlength="120" autocomplete="off" autocorrect="off"></label><ul class="sugg" hidden></ul><div class="noms-l"></div><div class="duo gpsd"><button type="button" class="btn sec gps" data-gps><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Ma position</span></button><button type="button" class="btn sec gps" data-carte><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg><span>Sur la carte</span></button></div><p class="aide pos">${posTxt(o)}</p>
    <div class="rang"><span id="ln">Nombre d’animaux</span><span class="pas" role="group" aria-labelledby="ln"><button type="button" data-n="-1" aria-label="Moins">−</button><input name="n" inputmode="numeric" pattern="[0-9]*" value="${o.n}" aria-labelledby="ln"><button type="button" data-n="1" aria-label="Plus">+</button></span></div>
    <label class="rang bascule"><span>Vu en sanctuaire ou en zoo</span><input type="checkbox" name="zoo" ${o.zoo ? 'checked' : ''}><i></i></label>
    <label>Notes<textarea name="notes" rows="3" placeholder="Comportement, météo, avec qui…">${esc(o.notes)}</textarea></label>
    <div class="photos">${o.photos.map(p => `<span><img data-ph="${p}" alt="Photo de l’observation" data-voir="${p}"><button type="button" data-supph="${p}" aria-label="Retirer la photo">×</button></span>`).join('')}<label class="ajout"><input type="file" accept="image/*" multiple><b>+</b>Photo</label></div>
-   <div class="duo"><button type="button" class="btn danger" data-sup>Supprimer</button><button type="submit" class="btn">Terminé</button></div><p class="aide">Tout est enregistré au fur et à mesure.</p></form><datalist id="villes">${TOWNS.map(t => `<option value="${esc(t[0])} (${t[1]})">`).join('')}</datalist>`;
-  const posTxt = o => o.lat == null ? '' : `${o.approx ? 'Placé sur la carte d’après la ville.' : `Position enregistrée : ${o.lat.toFixed(4).replace('.', ',')} ; ${o.lon.toFixed(4).replace('.', ',')}.`} <button type="button" class="lien" data-oubli>Retirer</button>`;
+   <div class="duo"><button type="button" class="btn danger" data-sup>Supprimer</button><button type="submit" class="btn">Terminé</button></div><p class="aide">Tout est enregistré au fur et à mesure.</p></form>`;
+  const posTxt = o => o.lat == null ? '' : `${o.approx ? 'Point placé au centre de ce lieu. Pour être plus précis, utilise « Ma position » ou « Sur la carte ».' : o.src === 'carte' ? 'Point choisi sur la carte.' : o.prec ? `Position GPS, précise à ${o.prec < 1000 ? o.prec + ' m' : Math.round(o.prec / 1000) + ' km'} près.${o.prec > 150 ? ' Pour faire mieux, active « Position exacte » dans Réglages, Confidentialité et sécurité, Service de localisation, Sites Safari.' : ''}` : 'Position enregistrée.'} <button type="button" class="lien" data-oubli>Retirer</button>`;
+  let Lx = null; const lieux = async () => Lx ||= await import('./lieux.js');
+  /* après un GPS ou un choix sur la carte : le nom se remplit, et d'autres noms restent proposés */
+  const nommer = (o, N) => { const auto = !o.lieu.trim() || o.auto; if (auto && N[0]) { o.lieu = N[0]; o.auto = true; } touch(o); if ($('#obs') !== list || ouvert !== o.id || !$('.pos', list)) return; $('.pos', list).innerHTML = posTxt(o); $('[name=lieu]', list).value = o.lieu; $('.sugg', list).hidden = true; const A = N.filter(n => n !== o.lieu); $('.noms-l', list).innerHTML = A.length ? `<span>Ou :</span>${A.map(n => `<button type="button" data-nom="${esc(n)}">${esc(n)}</button>`).join('')}` : ''; };
+  let trouve = [], tourL = 0;
+  const suggere = async v => { const t = ++tourL, X = await lieux(); if (t !== tourL || $('#obs') !== list) return; const ul = $('.sugg', list); if (!ul) return; trouve = X.cherche(v, 6); if (trouve.length === 1 && X.label(trouve[0]) === v) trouve = []; ul.innerHTML = trouve.map((q, i) => `<li><button type="button" data-sg="${i}">${esc(X.label(q))}${q.parc ? '<em>parc</em>' : ''}</button></li>`).join(''); ul.hidden = !trouve.length; };
   const cur = e => obs.find(o => o.id === e.target.closest('[data-f]')?.dataset.f);
   const refresh = () => { const b = $('.grande'); if (b) b.outerHTML = big(); };
   list.addEventListener('submit', async e => { e.preventDefault(); document.activeElement?.blur(); await flush(); ouvert = null; draw(); });
@@ -170,10 +175,14 @@ function fiche(s) {
     if (f.name === 'date') { if (!/^\d{4}-\d\d-\d\d$/.test(f.value)) return; o.date = f.value; refresh(); }
     else if (f.name === 'zoo') { o.zoo = f.checked; refresh(); }
     else if (f.name === 'n') { f.value = f.value.replace(/\D/g, '').slice(0, 5); o.n = Math.max(1, +f.value || 1); }
-    else if (f.name === 'lieu') { o.lieu = f.value; if (o.lat == null || o.approx) { const t = Carte.townAt(f.value); if (t) { o.lat = t[2]; o.lon = t[3]; o.approx = true; } else if (o.approx) { o.lat = o.lon = null; o.approx = false; } $('.pos', list).innerHTML = posTxt(o); } }
+    else if (f.name === 'lieu') {
+      o.lieu = f.value; o.auto = false; $('.noms-l', list).innerHTML = ''; suggere(f.value);
+      if (o.lat == null || o.approx) lieux().then(X => { if (o.lieu !== f.value || o.lat != null && !o.approx) return; const t = X.exact(o.lieu); if (t) { o.lat = t.lat; o.lon = t.lon; o.approx = true; } else if (o.approx) { o.lat = o.lon = null; o.approx = false; } touch(o); if (f.isConnected) $('.pos', list).innerHTML = posTxt(o); });
+    }
     else o[f.name] = f.value; touch(o);
   });
-  list.addEventListener('focusout', e => { if (e.target.name === 'n') { const o = cur(e); if (o) e.target.value = o.n; } });
+  list.addEventListener('focusin', e => { if (e.target.name === 'lieu') lieux(); });
+  list.addEventListener('focusout', e => { if (e.target.name === 'lieu') setTimeout(() => { const u = $('.sugg', list); if (u) u.hidden = true; }, 250); if (e.target.name === 'n') { const o = cur(e); if (o) e.target.value = o.n; } });
   list.addEventListener('change', async e => {
     if (e.target.type !== 'file') return; const o = cur(e), files = [...e.target.files]; if (!o || !files.length) return; const a = e.target.closest('.ajout'); a.classList.add('occ'); let ko = 0;
     for (const f of files) try { const p = await DB.shrink(f); await DB.put('photos', p); o.photos.push(p.id); touch(o); } catch (er) { ko++; console.error(er); }
@@ -185,17 +194,26 @@ function fiche(s) {
     if (b.dataset.o) { await flush(); ouvert = b.dataset.o; await draw(); $('.form', list).scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' }); return; } if (!o) return;
     if (b.dataset.n) { o.n = Math.max(1, o.n + +b.dataset.n); $('[name=n]', list).value = o.n; touch(o); }
     else if ('gps' in b.dataset) gps(o, b);
-    else if ('oubli' in b.dataset) { o.lat = o.lon = null; o.approx = false; touch(o); $('.pos', list).innerHTML = ''; $('[data-gps] span', list).textContent = 'Ajouter ma position'; }
+    else if ('carte' in b.dataset) surCarte(o);
+    else if (b.dataset.sg) { const q = trouve[+b.dataset.sg]; if (!q) return; o.lieu = Lx.label(q); o.auto = false; if (o.lat == null || o.approx) { o.lat = q.lat; o.lon = q.lon; o.approx = true; o.src = o.prec = null; } touch(o); $('[name=lieu]', list).value = o.lieu; $('.sugg', list).hidden = true; $('.noms-l', list).innerHTML = ''; $('.pos', list).innerHTML = posTxt(o); }
+    else if (b.dataset.nom) { const N = [o.lieu, ...[...b.parentNode.querySelectorAll('[data-nom]')].map(x => x.dataset.nom)]; o.lieu = b.dataset.nom; o.auto = true; touch(o); $('[name=lieu]', list).value = o.lieu; $('.noms-l', list).innerHTML = `<span>Ou :</span>${N.filter(n => n !== o.lieu).map(n => `<button type="button" data-nom="${esc(n)}">${esc(n)}</button>`).join('')}`; }
+    else if ('oubli' in b.dataset) { o.lat = o.lon = null; o.approx = false; o.src = o.prec = null; touch(o); $('.pos', list).innerHTML = $('.noms-l', list).innerHTML = ''; }
     else if (b.dataset.voir) { const u = await DB.photoURL(b.dataset.voir); const d = dialog(`<div class="voir"><img src="${u}" alt="Photo de l’observation"><button type="button" class="btn sec">Fermer</button></div>`); d.className = 'plein'; $('button', d).onclick = () => d.close(); }
     else if (b.dataset.supph) { const id = b.dataset.supph, i = o.photos.indexOf(id); o.photos.splice(i, 1); touch(o); draw(); const fin = setTimeout(() => DB.del('photos', id), 7000); toast('Photo retirée.', 'Annuler', () => { clearTimeout(fin); o.photos.splice(i, 0, id); touch(o); if ($('#obs') === list) draw(); }, 6000); }
     else if ('sup' in b.dataset) { pending.delete(o.id); obs = obs.filter(q => q !== o); try { await DB.del('obs', o.id); } catch (er) { return fail(er); } ouvert = null; refresh(); draw(); const fin = setTimeout(() => o.photos.forEach(p => DB.del('photos', p)), 7000); toast('Observation supprimée.', 'Annuler', async () => { clearTimeout(fin); obs.push(o); await DB.put('obs', o); if ($('#obs') === list) { refresh(); draw(); } }, 6000); }
   });
-  function gps(o, b) {
-    if (!navigator.geolocation) return toast('La position n’est pas disponible sur cet appareil.'); const t = $('span', b); b.disabled = true; t.textContent = 'Recherche de la position…';
-    navigator.geolocation.getCurrentPosition(p => {
-      o.lat = +p.coords.latitude.toFixed(5); o.lon = +p.coords.longitude.toFixed(5); o.approx = false; if (!o.lieu.trim()) o.lieu = Carte.placeName(o.lat, o.lon); touch(o);
-      b.disabled = false; t.textContent = 'Mettre à jour ma position'; if ($('#obs') === list && $('.pos', list)) { $('.pos', list).innerHTML = posTxt(o); $('[name=lieu]', list).value = o.lieu; }
-    }, er => { b.disabled = false; t.textContent = 'Ajouter ma position'; toast(er.code === 1 ? 'Position refusée. Autorise-la dans Réglages de l’iPhone, Confidentialité, Service de localisation.' : 'Position introuvable. Réessaie à ciel ouvert.', '', null, 7000); }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 60000 });
+  async function gps(o, b) {
+    if (b.fin) return b.fin(); const t = $('span', b);
+    const p = await affine(x => { if (!t.isConnected) return; t.textContent = x ? `± ${x < 1000 ? x + ' m' : Math.round(x / 1000) + ' km'}…` : 'Recherche…'; $('.pos', list).textContent = x ? 'La position s’affine. Touche à nouveau le bouton pour garder celle-ci.' : 'Recherche de la position, à ciel ouvert si possible.'; }, f => { b.fin = f; });
+    b.fin = null; t.textContent = 'Ma position'; if (!obs.includes(o)) return;
+    if (!p) { const q = $('.pos', list); if (q) q.innerHTML = posTxt(o); return; }
+    o.lat = +p.latitude.toFixed(5); o.lon = +p.longitude.toFixed(5); o.approx = false; o.src = 'gps'; o.prec = Math.max(1, Math.round(p.accuracy)); nommer(o, (await lieux()).noms(o.lat, o.lon));
+  }
+  async function surCarte(o) {
+    document.activeElement?.blur(); const d = dialog(''); d.className = 'plein-carte'; const C = await import('./choisir.js').catch(e => { console.error(e); d.close(); toast('La carte n’a pas pu s’ouvrir.'); }); if (!C) return;
+    const st = { N: [-32.5, 147], Q: [-21.5, 145], T: [-19.5, 133.5], W: [-25.5, 122], S: [-30.5, 135.5], V: [-36.9, 144.5], M: [-42.1, 146.6], A: [-35.35, 149.08] }[cfg.etat];
+    const r = await C.choisir(d, o.lat != null ? { lat: o.lat, lon: o.lon, z: o.approx ? 13 : 16 } : st ? { lat: st[0], lon: st[1], z: cfg.etat === 'A' ? 10 : 5 } : { lat: -27.5, lon: 133.5, z: 3.3 }, () => affine(() => { }, () => { }, 30, 7000));
+    if (!r || !obs.includes(o)) return; o.lat = r.lat; o.lon = r.lon; o.approx = false; o.src = 'carte'; o.prec = null; nommer(o, r.noms);
   }
   let occ = false;
   $('.tampon').onclick = async () => {
@@ -220,6 +238,19 @@ const TEL = '<div class="tels"><a href="tel:000"><strong>000</strong>Urgences</a
 function dangerHTML(s) {
   const d = DANGER[s.id]; if (!d) return ''; const u = [d.r, ...d.f].join(' '), tel = d.n > 1 || /000|13 11 26/.test(u);
   return `<section class="prud n${d.n}"><h2>${SIGNE}${d.n > 1 ? 'Dangereux' : 'Prudence'}</h2><p>${esc(d.r)}</p><details><summary>${esc(d.t)}</summary><ol>${d.f.map(t => `<li>${esc(t)}</li>`).join('')}</ol>${tel ? TEL : ''}</details></section>`;
+}
+
+/* ---------- position ---------- */
+/* le premier point donné par le téléphone est souvent mauvais : on écoute quelques secondes et on garde le meilleur */
+function affine(suivi, poignee, assez = 10, duree = 15000) {
+  return new Promise(ok => {
+    if (!navigator.geolocation) { toast('La position n’est pas disponible sur cet appareil.'); return ok(null); }
+    let m = null, id, t1, t2, clos = false; const fin = () => { if (clos) return; clos = true; navigator.geolocation.clearWatch(id); clearTimeout(t1); clearTimeout(t2); if (!m) toast('Position introuvable. Réessaie à ciel ouvert.', '', null, 7000); ok(m); };
+    suivi(0); poignee(() => { if (m) fin(); });
+    id = navigator.geolocation.watchPosition(p => { const c = p.coords; if (clos || Date.now() - p.timestamp > 60000) return; if (!m) t1 = setTimeout(fin, duree); if (!m || c.accuracy <= m.accuracy) { m = { latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy }; suivi(Math.max(1, Math.round(c.accuracy))); } if (m.accuracy <= assez) fin(); },
+      e => { if (clos || e.code !== 1) return; clos = true; navigator.geolocation.clearWatch(id); clearTimeout(t1); clearTimeout(t2); toast('Position refusée. Autorise-la dans Réglages de l’iPhone, Confidentialité et sécurité, Service de localisation.', '', null, 7000); ok(null); }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+    t2 = setTimeout(() => { if (!m) fin(); }, 30000);
+  });
 }
 
 /* ---------- carte postale ---------- */
@@ -288,7 +319,7 @@ function plus() {
   <section class="bloc"><h2>Carnet souvenir en PDF</h2><p>Les cases tamponnées, puis ton journal avec notes et photos.</p><label>Titre sous la couverture <em>facultatif</em><input id="titre" maxlength="48" value="${esc(cfg.titre)}" placeholder="Voyage 2027"></label><label class="rang bascule"><span>Inclure aussi les espèces non vues</span><input type="checkbox" id="tout"><i></i></label><div id="pdf"><button type="button" class="btn" ${obs.length ? '' : 'disabled'}>Créer le PDF</button></div>${obs.length ? '' : '<p class="aide">Disponible dès le premier tampon.</p>'}</section>
   <section class="bloc"><h2>Options</h2><label class="rang bascule"><span>Son du tampon</span><input type="checkbox" id="son" ${cfg.son ? 'checked' : ''}><i></i></label><p class="aide" id="hl">Vérification du mode hors ligne…</p></section>
   <section class="bloc"><h2>En cas d’urgence</h2>${TEL}<p>Les fiches des animaux à risque indiquent les premiers gestes, même sans réseau. Dans la recherche, tape « dangereux ». Elles résument des conseils officiels australiens et ne remplacent pas une formation aux premiers secours.</p><p class="aide">Sources, consultées en décembre 2026 : ${SOURCES.map(([n, u]) => `<a target="_blank" rel="noopener" href="${u}">${esc(n)}</a>`).join(', ')}.</p></section>
-  <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu indiqué est un bon endroit pour voir l’animal ; il peut aussi vivre ailleurs en Australie.</p><p>Les États et la saison du défi viennent des observations publiées sur iNaturalist : ils montrent où et quand chaque animal est signalé, pas une aire de répartition officielle.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
+  <section class="bloc"><h2>À propos</h2><p>420 espèces parmi les plus faciles à croiser, du bush au récif. Les tailles sont celles d’adultes ; « + queue » donne la longueur de la tête et du corps, sans la queue. Le lieu indiqué est un bon endroit pour voir l’animal ; il peut aussi vivre ailleurs en Australie.</p><p>Les États et la saison du défi viennent des observations publiées sur iNaturalist : ils montrent où et quand chaque animal est signalé, pas une aire de répartition officielle.</p><p>On observe de loin. On ne nourrit pas et on ne touche pas la faune sauvage.</p><p>Tes observations et tes photos ne sont envoyées nulle part. Seule exception : quand tu ouvres « Sur la carte » avec du réseau, le fond vient d’OpenStreetMap, qui reçoit la zone affichée.</p><a class="lien" href="#/credits">Crédits et licences des dessins</a></section>`; view.onclick = null;
   $('#sv button').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Préparation…'; try { await flush(); const m = Date.now(), blob = await DB.exportBlob(cfg.defis); remettre($('#sv'), blob, `carnet-australie-${today()}.json`, () => { cfg.sauve = m; saveCfg(); toast('Sauvegarde faite. Garde le fichier ailleurs que sur ce téléphone.', '', null, 6000); }); } catch (er) { console.error(er); b.disabled = false; b.textContent = 'Préparer une sauvegarde'; toast('La sauvegarde a échoué.'); } };
   $('#rest').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await DB.importText(await f.text()); if (r.defis) { cfg.defis = { ...r.defis, ...cfg.defis }; saveCfg(); } await charge(); toast(r.n ? `${pl(r.n, 'observation restaurée', 'observations restaurées')}.` : 'Rien de nouveau dans ce fichier : tout était déjà là.'); plus(); } catch (er) { console.error(er); toast(er.message === 'format' ? 'Ce fichier n’est pas une sauvegarde du carnet.' : 'La restauration a échoué. Le fichier est peut-être trop lourd ou abîmé.', '', null, 6000); } };
   $('#son').onchange = e => { cfg.son = e.target.checked; saveCfg(); if (cfg.son) { wake(); thud(); } }; $('#titre').oninput = e => { cfg.titre = e.target.value; saveCfg(); };
@@ -306,7 +337,7 @@ const LIC = { 'cc0': ['CC0, domaine public', 'https://creativecommons.org/public
 const NOTE = ['Les dessins sont des esquisses tirées de photos publiées sur iNaturalist (inaturalist.org). Chaque photo a été modifiée : animal détouré, puis redessiné au crayon, sans et avec ses couleurs. Les photos restent la propriété de leurs auteurs, cités par numéro de case.', 'Une grande partie des photos est sous licence non commerciale (NC) : ce carnet est destiné à un usage personnel et ne doit pas être vendu.', 'Faute de bonne photo libre, les cases 062, 391 et 419 montrent une espèce très proche. Dans les cases 022, 291, 292 et 295, le bout de la queue a été complété ; case 334, les doigts cachés par l’herbe.'];
 const parLic = L => Object.entries(LIC).map(([k, v]) => [k, v, L.filter(s => s.lic === k)]).filter(x => x[2].length);
 const creditLines = L => [...NOTE, ...parLic(L).flatMap(([, v, S]) => ['', `${v[0]} (${v[1].replace(/https:\/\/|\/deed\.fr/g, '')})`, S.map(s => `${s.num} ${s.who}`).join(' · ')])];
-function credits() { view.innerHTML = `<div class="barre">${back('#/plus').replace('Carnet</a>', 'Réglages</a>')}</div><section class="bloc credits"><h1>Crédits des dessins</h1>${NOTE.map(t => `<p>${esc(t)}</p>`).join('')}${parLic(species).map(([, v, S]) => `<h2><a target="_blank" rel="noopener" href="${v[1]}">${v[0]}</a></h2><p>${S.map(s => `${s.num} ${esc(s.who)}`).join(' · ')}</p>`).join('')}<h2>Carte et polices</h2><p>Contours et villes : Natural Earth, domaine public. Polices Fraunces et Work Sans, licence SIL Open Font.</p></section>`; view.onclick = null; }
+function credits() { view.innerHTML = `<div class="barre">${back('#/plus').replace('Carnet</a>', 'Réglages</a>')}</div><section class="bloc credits"><h1>Crédits des dessins</h1>${NOTE.map(t => `<p>${esc(t)}</p>`).join('')}${parLic(species).map(([, v, S]) => `<h2><a target="_blank" rel="noopener" href="${v[1]}">${v[0]}</a></h2><p>${S.map(s => `${s.num} ${esc(s.who)}`).join(' · ')}</p>`).join('')}<h2>Carte et polices</h2><p>Contours et villes : Natural Earth, domaine public. Localités : Australian Postcodes, de Matthew Proctor. Parcs nationaux : lieux publiés sur iNaturalist, simplifiés. Carte détaillée : © contributeurs OpenStreetMap, licence ODbL. Polices Fraunces et Work Sans, licence SIL Open Font.</p></section>`; view.onclick = null; }
 
 /* ---------- hors ligne ---------- */
 let hl = { n: 0, ok: false };
